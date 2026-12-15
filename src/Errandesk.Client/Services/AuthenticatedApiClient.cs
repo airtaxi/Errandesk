@@ -21,6 +21,10 @@ public sealed class AuthenticatedApiClient(HttpClient httpClient, SessionManager
 
     public Task<UserResponse> UpdateCurrentUserAsync(UpdateUserRequest request, CancellationToken cancellationToken) => SendAsync(HttpMethod.Patch, "api/users/me", request, JsonContext.UpdateUserRequest, JsonContext.UserResponse, cancellationToken);
 
+    public Task<AssistantInstructionSettings> GetAssistantInstructionsAsync(CancellationToken cancellationToken) => GetAsync("api/users/me/assistant-instructions", JsonContext.AssistantInstructionSettings, cancellationToken);
+
+    public Task<AssistantInstructionSettings> UpdateAssistantInstructionsAsync(UpdateAssistantInstructionsRequest request, CancellationToken cancellationToken) => SendAsync(HttpMethod.Patch, "api/users/me/assistant-instructions", request, JsonContext.UpdateAssistantInstructionsRequest, JsonContext.AssistantInstructionSettings, cancellationToken);
+
     public Task<IReadOnlyList<ConversationResponse>> GetConversationsAsync(CancellationToken cancellationToken) => GetAsync("api/conversations", JsonContext.IReadOnlyListConversationResponse, cancellationToken);
 
     public Task<ConversationResponse> GetConversationAsync(Guid conversationId, CancellationToken cancellationToken) => GetAsync($"api/conversations/{conversationId}", JsonContext.ConversationResponse, cancellationToken);

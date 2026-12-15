@@ -37,6 +37,29 @@ public sealed class UserService(ErrandeskDatabase database, DocumentUpdater docu
         return user.ToResponse();
     }
 
+    public async Task<AssistantInstructionSettings> GetAssistantInstructionsAsync(Guid userId, CancellationToken cancellationToken) => (await GetAsync(userId, cancellationToken)).ToAssistantInstructionSettings();
+
+    /// <summary>Changes the specified assistant instructions. Turning instructions off keeps their text.</summary>
+    public async Task<AssistantInstructionSettings> UpdateAssistantInstructionsAsync(Guid userId, UpdateAssistantInstructionsRequest request, CancellationToken cancellationToken)
+    {
+        var additionalInstructions = request.AdditionalInstructions.IsSpecified ? InputValidation.AssistantInstructions(request.AdditionalInstructions.Value, "additional instructions") : null;
+        var toneInstructions = request.ToneInstructions.IsSpecified ? InputValidation.AssistantInstructions(request.ToneInstructions.Value, "tone instructions") : null;
+        bool? isAdditionalInstructionsEnabled = request.IsAdditionalInstructionsEnabled.IsSpecified ? request.IsAdditionalInstructionsEnabled.Value : null;
+        bool? isToneEnabled = request.IsToneEnabled.IsSpecified ? request.IsToneEnabled.Value : null;
+
+        var user = await documentUpdater.UpdateAsync(database.Users, VisibleFilter(userId), ResourceName, null, current => current.ToAssistantInstructionSettings(), current =>
+        {
+            if (additionalInstructions is null && toneInstructions is null && isAdditionalInstructionsEnabled is null && isToneEnabled is null) return;
+
+            current.AssistantInstructions ??= new AssistantInstructionSettingsDocument();
+            if (additionalInstructions is not null) current.AssistantInstructions.AdditionalInstructions = additionalInstructions;
+            if (toneInstructions is not null) current.AssistantInstructions.ToneInstructions = toneInstructions;
+            if (isAdditionalInstructionsEnabled is { } isAdditionalEnabled) current.AssistantInstructions.IsAdditionalInstructionsEnabled = isAdditionalEnabled;
+            if (isToneEnabled is { } isToneTurnedOn) current.AssistantInstructions.IsToneEnabled = isToneTurnedOn;
+        }, cancellationToken);
+        return user.ToAssistantInstructionSettings();
+    }
+
     /// <summary>Every user, oldest first.</summary>
     public async Task<IReadOnlyList<UserResponse>> ListAsync(CancellationToken cancellationToken)
     {

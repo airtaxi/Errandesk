@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using Errandesk.Client.Helpers;
 using Errandesk.Client.Models;
 using Errandesk.Client.Services;
@@ -8,10 +7,10 @@ using Errandesk.Contracts;
 namespace Errandesk.Client.Managers;
 
 /// <summary>
-/// Holds the signed-in session: the access token in memory, the refresh token in secure storage and the signed-in user.
+/// Holds the signed-in session: the access token in memory, the refresh token in secure storage, and the signed-in user with their assistant instructions in <see cref="SignedInUserStore"/>.
 /// Refreshes run one at a time, because the server revokes a session whose refresh token is presented twice.
 /// </summary>
-public sealed class SessionManager(ErrandeskApiClient apiClient, ApplicationSettingsService settingsService, RefreshTokenStore refreshTokenStore)
+public sealed class SessionManager(ErrandeskApiClient apiClient, ApplicationSettingsService settingsService, RefreshTokenStore refreshTokenStore, SignedInUserStore signedInUserStore)
 {
     private static readonly TimeSpan s_accessTokenRenewalMargin = TimeSpan.FromSeconds(30);
 
@@ -30,6 +29,12 @@ public sealed class SessionManager(ErrandeskApiClient apiClient, ApplicationSett
     public event EventHandler? CurrentUserChanged;
 
     public UserResponse? CurrentUser { get; private set; }
+
+    /// <summary>
+    /// The signed-in user's assistant instructions as last received from the server, kept so the settings can show them while the server cannot be reached.
+    /// <see langword="null"/> until they were received once for this user.
+    /// </summary>
+    public AssistantInstructionSettings? AssistantInstructions { get; private set; }
 
     public bool HasStoredSession => refreshTokenStore.Read() is not null;
 
@@ -76,14 +81,10 @@ public sealed class SessionManager(ErrandeskApiClient apiClient, ApplicationSett
     /// <returns><see langword="true"/> when a stored session and its user exist.</returns>
     public bool TryResumeOffline()
     {
-        if (refreshTokenStore.Read() is null || settingsService.SignedInUser is not { } signedInUserJson) return false;
+        if (refreshTokenStore.Read() is null || ReadStoredRecord() is not { } record) return false;
 
-        SignedInUserRecord? record;
-        try { record = JsonSerializer.Deserialize(signedInUserJson, ClientJsonSerializerContext.Default.SignedInUserRecord); }
-        catch (JsonException) { return false; }
-
-        if (record is null || !TryGetServerAddress(out var serverAddress) || record.ServerAddress != serverAddress.AbsoluteUri) return false;
         CurrentUser = record.User;
+        AssistantInstructions = record.AssistantInstructions;
         CurrentUserChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
@@ -133,11 +134,33 @@ public sealed class SessionManager(ErrandeskApiClient apiClient, ApplicationSett
         catch (Exception exception) when (ApiErrorMessages.IsRequestFailure(exception)) { }
     }
 
+    /// <summary>
+    /// Replaces the signed-in user and stores it. When another user becomes the current user, the assistant instructions stored for that user on this server are loaded, if any.
+    /// </summary>
     public void UpdateCurrentUser(UserResponse user)
     {
+        if (CurrentUser?.Id != user.Id) AssistantInstructions = ReadStoredRecord() is { } record && record.User.Id == user.Id ? record.AssistantInstructions : null;
         CurrentUser = user;
-        if (TryGetServerAddress(out var serverAddress)) settingsService.SignedInUser = JsonSerializer.Serialize(new SignedInUserRecord(serverAddress.AbsoluteUri, user), ClientJsonSerializerContext.Default.SignedInUserRecord);
+        StoreRecord();
         CurrentUserChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Replaces the assistant instructions received from the server and stores them with the signed-in user.</summary>
+    public void UpdateAssistantInstructions(AssistantInstructionSettings assistantInstructions)
+    {
+        AssistantInstructions = assistantInstructions;
+        StoreRecord();
+    }
+
+    /// <summary>The stored record when it belongs to the saved server.</summary>
+    private SignedInUserRecord? ReadStoredRecord() => signedInUserStore.Read() is { } record && TryGetServerAddress(out var serverAddress) && record.ServerAddress == serverAddress.AbsoluteUri ? record : null;
+
+    private void StoreRecord()
+    {
+        if (CurrentUser is { } user && TryGetServerAddress(out var serverAddress))
+        {
+            signedInUserStore.Write(new SignedInUserRecord(serverAddress.AbsoluteUri, user, AssistantInstructions));
+        }
     }
 
     private async Task<bool> RefreshCoreAsync(string refreshToken, CancellationToken cancellationToken)
@@ -165,9 +188,10 @@ public sealed class SessionManager(ErrandeskApiClient apiClient, ApplicationSett
     private void ClearSession()
     {
         refreshTokenStore.Clear();
-        settingsService.SignedInUser = null;
+        signedInUserStore.Clear();
         _accessToken = null;
         _accessTokenExpiresAt = default;
         CurrentUser = null;
+        AssistantInstructions = null;
     }
 }

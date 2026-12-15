@@ -14,6 +14,7 @@ public sealed class ApplicationSettingsService
     private const string DeviceInstallationIdKey = "DeviceInstallationId";
     private const string SignedInUserKey = "SignedInUser";
     private const string DismissedBriefingIdKey = "DismissedBriefingId";
+    private const string LastMigrationVersionKey = "LastMigrationVersion";
 
     private readonly ApplicationDataContainer _localSettings = ApplicationData.Current.LocalSettings;
 
@@ -42,12 +43,25 @@ public sealed class ApplicationSettingsService
     }
 
     /// <summary>
-    /// The profile of the signed-in user as JSON, kept so the app can open with the data stored on this device while the server cannot be reached.
+    /// The signed-in user's record as JSON as earlier versions of the app kept it. <see cref="MigrationService"/> moves it to <see cref="SignedInUserStore"/>.
     /// </summary>
-    public string? SignedInUser
+    public string? LegacySignedInUser
     {
         get => GetString(SignedInUserKey);
         set => SetString(SignedInUserKey, value);
+    }
+
+    /// <summary>
+    /// The version of the last data migration that completed on this device, or <see langword="null"/> before the first one.
+    /// </summary>
+    public int? LastMigrationVersion
+    {
+        get => _localSettings.Values.TryGetValue(LastMigrationVersionKey, out var value) && value is int version ? version : null;
+        set
+        {
+            if (value is { } version) _localSettings.Values[LastMigrationVersionKey] = version;
+            else _localSettings.Values.Remove(LastMigrationVersionKey);
+        }
     }
 
     /// <summary>

@@ -82,6 +82,18 @@
   <data name="AccountHeaderTextBlock.Text" xml:space="preserve">
     <value>계정</value>
   </data>
+  <data name="AdditionalInstructionsSavedTextBlock.Text" xml:space="preserve">
+    <value>추가 지침을 저장했습니다.</value>
+  </data>
+  <data name="AdditionalInstructionsTextBox.PlaceholderText" xml:space="preserve">
+    <value>예: 할 일을 추가할 때는 기한을 먼저 물어봐 줘.</value>
+  </data>
+  <data name="AdditionalInstructionsTextBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>추가 지침</value>
+  </data>
+  <data name="AdditionalInstructionsToggleSwitch.Header" xml:space="preserve">
+    <value>추가 지침 사용</value>
+  </data>
   <data name="AddListMemberButton.Content" xml:space="preserve">
     <value>공유</value>
   </data>
@@ -237,6 +249,18 @@
   </data>
   <data name="AssistantImageReadErrorFormat" xml:space="preserve">
     <value>사진 {0}장을 읽지 못했습니다. JPEG, PNG, GIF, WebP, BMP 형식의 사진을 사용해 주세요.</value>
+  </data>
+  <data name="AssistantInstructionsDescriptionTextBlock.Text" xml:space="preserve">
+    <value>어시스턴트가 항상 따를 지침과 말투를 적어 둘 수 있습니다. 저장한 내용은 모든 기기의 어시스턴트 대화와 아침 브리핑에 적용됩니다.</value>
+  </data>
+  <data name="AssistantInstructionsHeaderTextBlock.Text" xml:space="preserve">
+    <value>어시스턴트 지침</value>
+  </data>
+  <data name="AssistantInstructionsLengthFormat" xml:space="preserve">
+    <value>{2:N0}자 중 {0:N0}자 사용 ({1:N0}자 이하 권장)</value>
+  </data>
+  <data name="AssistantInstructionsUnavailableTextBlock.Text" xml:space="preserve">
+    <value>서버에 연결되면 지침을 불러옵니다.</value>
   </data>
   <data name="AssistantLabelTextBlock.Text" xml:space="preserve">
     <value>어시스턴트</value>
@@ -1153,7 +1177,13 @@
   <data name="RevokeAccessTokenToolTip.Content" xml:space="preserve">
     <value>토큰 폐기</value>
   </data>
+  <data name="SaveAdditionalInstructionsButton.Content" xml:space="preserve">
+    <value>저장</value>
+  </data>
   <data name="SaveDisplayNameButton.Content" xml:space="preserve">
+    <value>저장</value>
+  </data>
+  <data name="SaveToneInstructionsButton.Content" xml:space="preserve">
     <value>저장</value>
   </data>
   <data name="ServerAddressInvalidError" xml:space="preserve">
@@ -1332,6 +1362,18 @@
   </data>
   <data name="TomorrowReminderFormat" xml:space="preserve">
     <value>내일, {0}</value>
+  </data>
+  <data name="ToneInstructionsSavedTextBlock.Text" xml:space="preserve">
+    <value>말투 지침을 저장했습니다.</value>
+  </data>
+  <data name="ToneInstructionsTextBox.PlaceholderText" xml:space="preserve">
+    <value>예: 친근한 말투로 짧게 답해 줘.</value>
+  </data>
+  <data name="ToneInstructionsTextBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>말투 지침</value>
+  </data>
+  <data name="ToneToggleSwitch.Header" xml:space="preserve">
+    <value>말투 지침 사용</value>
   </data>
   <data name="ToolUndoButton.Content" xml:space="preserve">
     <value>실행 취소</value>

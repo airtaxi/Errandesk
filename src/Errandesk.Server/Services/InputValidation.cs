@@ -123,7 +123,6 @@ public static partial class InputValidation
         return utcValue.AddTicks(-(utcValue.Ticks % TimeSpan.TicksPerMillisecond));
     }
 
-    /// <summary>Returns the platform in lower case, or throws when it is not one of <see cref="DevicePlatforms.All"/>.</summary>
     /// <summary>Returns a local time of day as <c>HH:mm</c>, or throws when the value is not a 24-hour time in that form.</summary>
     public static string BriefingTime(string? value)
     {
@@ -132,6 +131,18 @@ public static partial class InputValidation
         return isValid ? text : throw new RequestValidationException("The briefing time must be a time of day as HH:mm, such as 07:30.");
     }
 
+    /// <summary>
+    /// Returns instructions for the assistant normalized with <see cref="AssistantInstructionSettings.Normalize"/>,
+    /// and throws when they are longer than <see cref="AssistantInstructionSettings.MaximumLength"/>.
+    /// </summary>
+    public static string AssistantInstructions(string? value, string fieldName)
+    {
+        var text = AssistantInstructionSettings.Normalize(value);
+        if (text.Length > AssistantInstructionSettings.MaximumLength) throw new RequestValidationException($"The {fieldName} must be at most {AssistantInstructionSettings.MaximumLength} characters long.");
+        return text;
+    }
+
+    /// <summary>Returns the platform in lower case, or throws when it is not one of <see cref="DevicePlatforms.All"/>.</summary>
     public static string DevicePlatform(string? value)
     {
         var platform = value?.Trim().ToLowerInvariant() ?? "";

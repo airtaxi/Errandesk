@@ -77,6 +77,7 @@ public partial class App : Application
 
         if (_mainWindow is null)
         {
+            GetService<MigrationService>().Run();
             ClientUpdateService.DeleteDownloadedPackages();
             var appearanceService = GetService<AppearanceService>();
             appearanceService.ApplySavedLanguage();
@@ -140,6 +141,8 @@ public partial class App : Application
         services.AddSingleton<LoadingOverlayService>();
         services.AddSingleton<DialogService>();
         services.AddSingleton<RefreshTokenStore>();
+        services.AddSingleton<SignedInUserStore>();
+        services.AddSingleton<MigrationService>();
         services.AddSingleton<SessionManager>();
         services.AddSingleton<TaskListsManager>();
         services.AddSingleton<AppNavigationManager>();

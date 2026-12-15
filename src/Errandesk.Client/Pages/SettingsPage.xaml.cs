@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Errandesk.Client.Models;
 using Errandesk.Client.ViewModels;
+using Errandesk.Contracts;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.System;
@@ -8,11 +9,16 @@ using Windows.System;
 namespace Errandesk.Client.Pages;
 
 /// <summary>
-/// Profile, session, synchronization, language, theme, app update, import, personal access token and invite settings.
+/// Profile, session, synchronization, language, theme, app update, assistant instruction, morning briefing, import, personal access token and invite settings.
 /// </summary>
 public sealed partial class SettingsPage : Page
 {
-    public SettingsPage() => InitializeComponent();
+    public SettingsPage()
+    {
+        InitializeComponent();
+        AdditionalInstructionsTextBox.MaxLength = AssistantInstructionSettings.MaximumLength;
+        ToneInstructionsTextBox.MaxLength = AssistantInstructionSettings.MaximumLength;
+    }
 
     public SettingsViewModel ViewModel { get; } = App.GetService<SettingsViewModel>();
 

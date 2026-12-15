@@ -7,4 +7,5 @@ namespace Errandesk.Client.Models;
 /// </summary>
 /// <param name="ServerAddress">Absolute address of the server.</param>
 /// <param name="User">The user's profile.</param>
-public sealed record SignedInUserRecord(string ServerAddress, UserResponse User);
+/// <param name="AssistantInstructions">The assistant instructions last received from the server, or <see langword="null"/> before they were received.</param>
+public sealed record SignedInUserRecord(string ServerAddress, UserResponse User, AssistantInstructionSettings? AssistantInstructions = null);

@@ -23,6 +23,16 @@ public sealed class UsersController(UserService userService, AccountService acco
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     public Task<UserResponse> UpdateAsync(UpdateUserRequest request, CancellationToken cancellationToken) => userService.UpdateProfileAsync(User.GetUserId(), request, cancellationToken);
 
+    /// <summary>The instructions and tone the user adds to the assistant's system prompt.</summary>
+    [HttpGet("assistant-instructions")]
+    [ProducesResponseType<AssistantInstructionSettings>(StatusCodes.Status200OK)]
+    public Task<AssistantInstructionSettings> GetAssistantInstructionsAsync(CancellationToken cancellationToken) => userService.GetAssistantInstructionsAsync(User.GetUserId(), cancellationToken);
+
+    [HttpPatch("assistant-instructions")]
+    [ProducesResponseType<AssistantInstructionSettings>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public Task<AssistantInstructionSettings> UpdateAssistantInstructionsAsync(UpdateAssistantInstructionsRequest request, CancellationToken cancellationToken) => userService.UpdateAssistantInstructionsAsync(User.GetUserId(), request, cancellationToken);
+
     /// <summary>Changes the password and signs out every other session of the user.</summary>
     [HttpPost("password")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

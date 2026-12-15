@@ -234,6 +234,120 @@
                 </StackPanel>
 
                 <StackPanel
+                    AutomationProperties.AutomationId="AssistantInstructionsSection"
+                    Spacing="12"
+                    Visibility="{x:Bind ViewModel.IsAiAvailable, Mode=OneWay}">
+                    <TextBlock
+                        x:Uid="AssistantInstructionsHeaderTextBlock"
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock
+                        x:Uid="AssistantInstructionsDescriptionTextBlock"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Uid="AssistantInstructionsUnavailableTextBlock"
+                        AutomationProperties.AutomationId="AssistantInstructionsUnavailableTextBlock"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind ViewModel.IsAssistantInstructionsUnavailableTextVisible, Mode=OneWay}" />
+
+                    <ToggleSwitch
+                        x:Uid="AdditionalInstructionsToggleSwitch"
+                        AutomationProperties.AutomationId="AdditionalInstructionsToggleSwitch"
+                        IsEnabled="{x:Bind ViewModel.IsAssistantInstructionsLoaded, Mode=OneWay}"
+                        IsOn="{x:Bind ViewModel.IsAdditionalInstructionsEnabled, Mode=TwoWay}" />
+
+                    <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsAdditionalInstructionsEnabled, Mode=OneWay}">
+                        <TextBox
+                            x:Name="AdditionalInstructionsTextBox"
+                            x:Uid="AdditionalInstructionsTextBox"
+                            MinHeight="120"
+                            MaxHeight="320"
+                            AcceptsReturn="True"
+                            AutomationProperties.AutomationId="AdditionalInstructionsTextBox"
+                            AutomationProperties.HelpText="{x:Bind ViewModel.AdditionalInstructionsLengthText, Mode=OneWay}"
+                            IsEnabled="{x:Bind ViewModel.IsAssistantInstructionsLoaded, Mode=OneWay}"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            Text="{x:Bind ViewModel.AdditionalInstructionsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            TextWrapping="Wrap" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                AutomationProperties.AutomationId="AdditionalInstructionsLengthTextBlock"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind ViewModel.AdditionalInstructionsLengthText, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <Button
+                                x:Uid="SaveAdditionalInstructionsButton"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                AutomationProperties.AutomationId="SaveAdditionalInstructionsButton"
+                                Command="{x:Bind ViewModel.SaveAdditionalInstructionsCommand}"
+                                IsEnabled="{x:Bind ViewModel.IsSaveAdditionalInstructionsEnabled, Mode=OneWay}" />
+                        </Grid>
+                        <TextBlock
+                            x:Uid="AdditionalInstructionsSavedTextBlock"
+                            AutomationProperties.AutomationId="AdditionalInstructionsSavedTextBlock"
+                            AutomationProperties.LiveSetting="Polite"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Visibility="{x:Bind ViewModel.IsAdditionalInstructionsSavedVisible, Mode=OneWay}" />
+                    </StackPanel>
+
+                    <ToggleSwitch
+                        x:Uid="ToneToggleSwitch"
+                        AutomationProperties.AutomationId="ToneToggleSwitch"
+                        IsEnabled="{x:Bind ViewModel.IsAssistantInstructionsLoaded, Mode=OneWay}"
+                        IsOn="{x:Bind ViewModel.IsToneEnabled, Mode=TwoWay}" />
+
+                    <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsToneEnabled, Mode=OneWay}">
+                        <TextBox
+                            x:Name="ToneInstructionsTextBox"
+                            x:Uid="ToneInstructionsTextBox"
+                            MinHeight="120"
+                            MaxHeight="320"
+                            AcceptsReturn="True"
+                            AutomationProperties.AutomationId="ToneInstructionsTextBox"
+                            AutomationProperties.HelpText="{x:Bind ViewModel.ToneInstructionsLengthText, Mode=OneWay}"
+                            IsEnabled="{x:Bind ViewModel.IsAssistantInstructionsLoaded, Mode=OneWay}"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            Text="{x:Bind ViewModel.ToneInstructionsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            TextWrapping="Wrap" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                AutomationProperties.AutomationId="ToneInstructionsLengthTextBlock"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind ViewModel.ToneInstructionsLengthText, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <Button
+                                x:Uid="SaveToneInstructionsButton"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                AutomationProperties.AutomationId="SaveToneInstructionsButton"
+                                Command="{x:Bind ViewModel.SaveToneInstructionsCommand}"
+                                IsEnabled="{x:Bind ViewModel.IsSaveToneInstructionsEnabled, Mode=OneWay}" />
+                        </Grid>
+                        <TextBlock
+                            x:Uid="ToneInstructionsSavedTextBlock"
+                            AutomationProperties.AutomationId="ToneInstructionsSavedTextBlock"
+                            AutomationProperties.LiveSetting="Polite"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Visibility="{x:Bind ViewModel.IsToneInstructionsSavedVisible, Mode=OneWay}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel
                     AutomationProperties.AutomationId="MorningBriefingSection"
                     Spacing="12"
                     Visibility="{x:Bind ViewModel.IsAiAvailable, Mode=OneWay}">

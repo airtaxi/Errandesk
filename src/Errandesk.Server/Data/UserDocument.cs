@@ -28,4 +28,7 @@ public sealed class UserDocument : DocumentBase
 
     /// <summary>Morning briefing settings, or <see langword="null"/> while the user never changed them.</summary>
     public MorningBriefingSettingsDocument? MorningBriefing { get; set; }
+
+    /// <summary>Instructions for the assistant, or <see langword="null"/> while the user never changed them.</summary>
+    public AssistantInstructionSettingsDocument? AssistantInstructions { get; set; }
 }

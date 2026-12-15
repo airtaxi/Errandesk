@@ -11,7 +11,7 @@ using Windows.ApplicationModel.DataTransfer;
 namespace Errandesk.Client.ViewModels;
 
 /// <summary>
-/// The settings page: profile, sign-out, server, synchronization, language, theme, app updates, the morning briefing, the Microsoft To Do import, personal access tokens and, for administrators, invite codes.
+/// The settings page: profile, sign-out, server, synchronization, language, theme, app updates, the assistant instructions, the morning briefing, the Microsoft To Do import, personal access tokens and, for administrators, invite codes.
 /// </summary>
 public sealed partial class SettingsViewModel(SessionManager sessionManager, AuthenticatedApiClient apiClient, ErrandeskApiClient anonymousApiClient, ApplicationSettingsService settingsService, AppearanceService appearanceService, AppNavigationManager appNavigationManager, DialogService dialogService, SyncManager syncManager, MicrosoftTodoImportManager importManager, ClientUpdateManager clientUpdateManager) : ObservableObject
 {
@@ -28,6 +28,12 @@ public sealed partial class SettingsViewModel(SessionManager sessionManager, Aut
     private readonly MicrosoftTodoImportManager _importManager = importManager;
     private bool _isInitialized;
     private bool _isApplyingMorningBriefingSettings;
+    private bool _isApplyingAssistantInstructionSettings;
+    private bool _areAssistantInstructionsLoaded;
+    private bool _isLoadingAssistantInstructions;
+    private int _assistantInstructionsRequestNumber;
+    private string _savedAdditionalInstructions = string.Empty;
+    private string _savedToneInstructions = string.Empty;
     private bool _areInvitesLoaded;
     private bool _isLoadingInvites;
     private bool _isServerInfoLoaded;
@@ -131,6 +137,47 @@ public sealed partial class SettingsViewModel(SessionManager sessionManager, Aut
     [ObservableProperty]
     public partial string MorningBriefingTimeZoneText { get; set; } = string.Empty;
 
+    /// <summary>Whether the assistant instructions were received from the server at least once, so they can be shown and changed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAssistantInstructionsUnavailableTextVisible))]
+    public partial bool IsAssistantInstructionsLoaded { get; set; }
+
+    public bool IsAssistantInstructionsUnavailableTextVisible => !IsAssistantInstructionsLoaded;
+
+    /// <summary>Whether the additional instructions are added to the assistant's system prompt.</summary>
+    [ObservableProperty]
+    public partial bool IsAdditionalInstructionsEnabled { get; set; }
+
+    [ObservableProperty]
+    public partial string AdditionalInstructionsText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string AdditionalInstructionsLengthText { get; set; } = string.Empty;
+
+    /// <summary>Whether the additional instructions differ from the saved ones.</summary>
+    [ObservableProperty]
+    public partial bool IsSaveAdditionalInstructionsEnabled { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsAdditionalInstructionsSavedVisible { get; set; }
+
+    /// <summary>Whether the tone instructions are added to the assistant's system prompt.</summary>
+    [ObservableProperty]
+    public partial bool IsToneEnabled { get; set; }
+
+    [ObservableProperty]
+    public partial string ToneInstructionsText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string ToneInstructionsLengthText { get; set; } = string.Empty;
+
+    /// <summary>Whether the tone instructions differ from the saved ones.</summary>
+    [ObservableProperty]
+    public partial bool IsSaveToneInstructionsEnabled { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsToneInstructionsSavedVisible { get; set; }
+
     /// <summary>Whether the import waits for the user to sign in with the code.</summary>
     [ObservableProperty]
     public partial bool IsImportCodeVisible { get; set; }
@@ -214,6 +261,7 @@ public sealed partial class SettingsViewModel(SessionManager sessionManager, Aut
         DisplayName = user?.DisplayName ?? string.Empty;
         IsAdministrator = user?.IsAdministrator == true;
         ApplyMorningBriefingSettings(user);
+        ApplyAssistantInstructionSettings(_sessionManager.AssistantInstructions, true);
         var hasServerAddress = _sessionManager.TryGetServerAddress(out var serverAddress);
         ServerAddressText = hasServerAddress ? ServerAddressHelper.ToDisplayText(serverAddress) : string.Empty;
         McpEndpointText = hasServerAddress ? new Uri(serverAddress, PersonalAccessTokenFormat.McpEndpointPath).AbsoluteUri : string.Empty;
@@ -230,6 +278,7 @@ public sealed partial class SettingsViewModel(SessionManager sessionManager, Aut
         _isInitialized = true;
 
         if (_syncManager.IsOnline) _ = LoadServerInfoAsync();
+        if (_syncManager.IsOnline) _ = LoadAssistantInstructionsAsync();
         if (_syncManager.IsOnline) _ = LoadAccessTokensAsync();
         if (IsAdministrator && _syncManager.IsOnline) await LoadInvitesAsync();
     }
@@ -302,6 +351,146 @@ public sealed partial class SettingsViewModel(SessionManager sessionManager, Aut
         MorningBriefingTimeZoneText = user is null ? string.Empty : string.Format(CultureInfo.CurrentCulture, LocalizedStrings.Get("MorningBriefingTimeZoneFormat"), user.TimeZone);
     }
 
+    partial void OnIsAdditionalInstructionsEnabledChanged(bool value)
+    {
+        if (_isInitialized && !_isApplyingAssistantInstructionSettings)
+        {
+            _ = SaveAssistantInstructionsAsync(new UpdateAssistantInstructionsRequest { IsAdditionalInstructionsEnabled = value });
+        }
+    }
+
+    partial void OnIsToneEnabledChanged(bool value)
+    {
+        if (_isInitialized && !_isApplyingAssistantInstructionSettings)
+        {
+            _ = SaveAssistantInstructionsAsync(new UpdateAssistantInstructionsRequest { IsToneEnabled = value });
+        }
+    }
+
+    partial void OnAdditionalInstructionsTextChanged(string value)
+    {
+        IsAdditionalInstructionsSavedVisible = false;
+        UpdateAssistantInstructionsEditState();
+    }
+
+    partial void OnToneInstructionsTextChanged(string value)
+    {
+        IsToneInstructionsSavedVisible = false;
+        UpdateAssistantInstructionsEditState();
+    }
+
+    /// <summary>
+    /// Saves the additional instructions. When the user changed the text while it was being saved, the newer text stays in the box.
+    /// </summary>
+    [RelayCommand]
+    private async Task SaveAdditionalInstructionsAsync()
+    {
+        var submittedText = AssistantInstructionSettings.Normalize(AdditionalInstructionsText);
+        if (await SaveAssistantInstructionsAsync(new UpdateAssistantInstructionsRequest { AdditionalInstructions = submittedText }) is { } settings && AssistantInstructionSettings.Normalize(AdditionalInstructionsText) == submittedText)
+        {
+            AdditionalInstructionsText = settings.AdditionalInstructions;
+            IsAdditionalInstructionsSavedVisible = true;
+        }
+    }
+
+    /// <summary>
+    /// Saves the tone instructions. When the user changed the text while it was being saved, the newer text stays in the box.
+    /// </summary>
+    [RelayCommand]
+    private async Task SaveToneInstructionsAsync()
+    {
+        var submittedText = AssistantInstructionSettings.Normalize(ToneInstructionsText);
+        if (await SaveAssistantInstructionsAsync(new UpdateAssistantInstructionsRequest { ToneInstructions = submittedText }) is { } settings && AssistantInstructionSettings.Normalize(ToneInstructionsText) == submittedText)
+        {
+            ToneInstructionsText = settings.ToneInstructions;
+            IsToneInstructionsSavedVisible = true;
+        }
+    }
+
+    /// <summary>
+    /// Saves a change of the assistant instructions. Only the response to the latest request is shown and stored, so an older response cannot undo a newer change.
+    /// When the latest change fails, the switches return to the stored settings; edited texts stay as they are.
+    /// </summary>
+    /// <returns>The saved settings, or <see langword="null"/> when the change failed.</returns>
+    private async Task<AssistantInstructionSettings?> SaveAssistantInstructionsAsync(UpdateAssistantInstructionsRequest request)
+    {
+        IsErrorVisible = false;
+        var requestNumber = ++_assistantInstructionsRequestNumber;
+        try
+        {
+            var settings = await _apiClient.UpdateAssistantInstructionsAsync(request, CancellationToken.None);
+            if (requestNumber == _assistantInstructionsRequestNumber)
+            {
+                _sessionManager.UpdateAssistantInstructions(settings);
+                ApplyAssistantInstructionSettings(settings, false);
+            }
+
+            return settings;
+        }
+        catch (Exception exception) when (ApiErrorMessages.IsRequestFailure(exception))
+        {
+            ShowError(exception);
+            if (requestNumber == _assistantInstructionsRequestNumber) ApplyAssistantInstructionSettings(_sessionManager.AssistantInstructions, false);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Loads the assistant instructions from the server, so changes from other devices are shown. Texts the user is editing stay as they are, and a response that arrives after a newer save is ignored.
+    /// When the server cannot be reached, the stored instructions stay shown without an error message and are loaded again after the next synchronization reaches the server.
+    /// </summary>
+    private async Task LoadAssistantInstructionsAsync()
+    {
+        if (_isLoadingAssistantInstructions) return;
+
+        _isLoadingAssistantInstructions = true;
+        var requestNumber = ++_assistantInstructionsRequestNumber;
+        try
+        {
+            var settings = await _apiClient.GetAssistantInstructionsAsync(CancellationToken.None);
+            _areAssistantInstructionsLoaded = true;
+            if (requestNumber == _assistantInstructionsRequestNumber)
+            {
+                _sessionManager.UpdateAssistantInstructions(settings);
+                ApplyAssistantInstructionSettings(settings, false);
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException) { }
+        catch (Exception exception) when (ApiErrorMessages.IsRequestFailure(exception)) { ShowError(exception); }
+        finally { _isLoadingAssistantInstructions = false; }
+    }
+
+    /// <summary>
+    /// Shows the assistant instructions, or disables the controls while none were ever received. A text the user is editing is replaced only when <paramref name="replacesEditedTexts"/> is <see langword="true"/>.
+    /// </summary>
+    private void ApplyAssistantInstructionSettings(AssistantInstructionSettings? settings, bool replacesEditedTexts)
+    {
+        var shownSettings = settings ?? AssistantInstructionSettings.Default;
+        var isAdditionalInstructionsEdited = AssistantInstructionSettings.Normalize(AdditionalInstructionsText) != _savedAdditionalInstructions;
+        var isToneInstructionsEdited = AssistantInstructionSettings.Normalize(ToneInstructionsText) != _savedToneInstructions;
+        _savedAdditionalInstructions = shownSettings.AdditionalInstructions;
+        _savedToneInstructions = shownSettings.ToneInstructions;
+        _isApplyingAssistantInstructionSettings = true;
+        IsAssistantInstructionsLoaded = settings is not null;
+        IsAdditionalInstructionsEnabled = shownSettings.IsAdditionalInstructionsEnabled;
+        IsToneEnabled = shownSettings.IsToneEnabled;
+        if (replacesEditedTexts || !isAdditionalInstructionsEdited) AdditionalInstructionsText = shownSettings.AdditionalInstructions;
+        if (replacesEditedTexts || !isToneInstructionsEdited) ToneInstructionsText = shownSettings.ToneInstructions;
+        _isApplyingAssistantInstructionSettings = false;
+        UpdateAssistantInstructionsEditState();
+    }
+
+    private void UpdateAssistantInstructionsEditState()
+    {
+        IsSaveAdditionalInstructionsEnabled = IsAssistantInstructionsLoaded && AssistantInstructionSettings.Normalize(AdditionalInstructionsText) != _savedAdditionalInstructions;
+        IsSaveToneInstructionsEnabled = IsAssistantInstructionsLoaded && AssistantInstructionSettings.Normalize(ToneInstructionsText) != _savedToneInstructions;
+        AdditionalInstructionsLengthText = FormatInstructionsLength(AdditionalInstructionsText);
+        ToneInstructionsLengthText = FormatInstructionsLength(ToneInstructionsText);
+    }
+
+    /// <summary>The length of the text as the server counts it, with the recommended and the maximum length.</summary>
+    private static string FormatInstructionsLength(string text) => string.Format(CultureInfo.CurrentCulture, LocalizedStrings.Get("AssistantInstructionsLengthFormat"), AssistantInstructionSettings.Normalize(text).Length, AssistantInstructionSettings.RecommendedMaximumLength, AssistantInstructionSettings.MaximumLength);
+
     private static string FormatBriefingTime(TimeSpan value) => TimeOnly.FromTimeSpan(new TimeSpan(value.Hours, value.Minutes, 0)).ToString(BriefingTimeFormat, CultureInfo.InvariantCulture);
 
     [RelayCommand]
@@ -367,6 +556,7 @@ public sealed partial class SettingsViewModel(SessionManager sessionManager, Aut
         if (_isInitialized && IsAdministrator && !_areInvitesLoaded && _syncManager.IsOnline && !_syncManager.IsSyncing) _ = LoadInvitesAsync();
         if (_isInitialized && !_isServerInfoLoaded && _syncManager.IsOnline && !_syncManager.IsSyncing) _ = LoadServerInfoAsync();
         if (_isInitialized && !_areAccessTokensLoaded && _syncManager.IsOnline && !_syncManager.IsSyncing) _ = LoadAccessTokensAsync();
+        if (_isInitialized && !_areAssistantInstructionsLoaded && _syncManager.IsOnline && !_syncManager.IsSyncing) _ = LoadAssistantInstructionsAsync();
         IsImportStartEnabled = _syncManager.IsOnline && !MicrosoftTodoImportManager.IsActive(_importManager.CurrentJob);
         UpdateCreateAccessTokenEnabled();
     }

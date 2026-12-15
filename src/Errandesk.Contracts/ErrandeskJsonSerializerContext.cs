@@ -68,6 +68,8 @@ namespace Errandesk.Contracts;
 [JsonSerializable(typeof(CreatePersonalAccessTokenRequest))]
 [JsonSerializable(typeof(CreatedPersonalAccessTokenResponse))]
 [JsonSerializable(typeof(MorningBriefingSettings))]
+[JsonSerializable(typeof(AssistantInstructionSettings))]
+[JsonSerializable(typeof(UpdateAssistantInstructionsRequest))]
 [JsonSerializable(typeof(MorningBriefingResponse))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(string))]

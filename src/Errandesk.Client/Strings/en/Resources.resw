@@ -82,6 +82,18 @@
   <data name="AccountHeaderTextBlock.Text" xml:space="preserve">
     <value>Account</value>
   </data>
+  <data name="AdditionalInstructionsSavedTextBlock.Text" xml:space="preserve">
+    <value>Additional instructions saved.</value>
+  </data>
+  <data name="AdditionalInstructionsTextBox.PlaceholderText" xml:space="preserve">
+    <value>For example: Ask for a due date before adding a task.</value>
+  </data>
+  <data name="AdditionalInstructionsTextBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Additional instructions</value>
+  </data>
+  <data name="AdditionalInstructionsToggleSwitch.Header" xml:space="preserve">
+    <value>Use additional instructions</value>
+  </data>
   <data name="AddListMemberButton.Content" xml:space="preserve">
     <value>Share</value>
   </data>
@@ -237,6 +249,18 @@
   </data>
   <data name="AssistantImageReadErrorFormat" xml:space="preserve">
     <value>{0} image(s) could not be read. Use JPEG, PNG, GIF, WebP or BMP images.</value>
+  </data>
+  <data name="AssistantInstructionsDescriptionTextBlock.Text" xml:space="preserve">
+    <value>Write down instructions and a tone the assistant always follows. Saved instructions apply to assistant conversations and morning briefings on all your devices.</value>
+  </data>
+  <data name="AssistantInstructionsHeaderTextBlock.Text" xml:space="preserve">
+    <value>Assistant instructions</value>
+  </data>
+  <data name="AssistantInstructionsLengthFormat" xml:space="preserve">
+    <value>{0:N0} of {2:N0} characters used ({1:N0} or fewer recommended)</value>
+  </data>
+  <data name="AssistantInstructionsUnavailableTextBlock.Text" xml:space="preserve">
+    <value>The instructions load when the server can be reached.</value>
   </data>
   <data name="AssistantLabelTextBlock.Text" xml:space="preserve">
     <value>Assistant</value>
@@ -1153,7 +1177,13 @@
   <data name="RevokeAccessTokenToolTip.Content" xml:space="preserve">
     <value>Revoke token</value>
   </data>
+  <data name="SaveAdditionalInstructionsButton.Content" xml:space="preserve">
+    <value>Save</value>
+  </data>
   <data name="SaveDisplayNameButton.Content" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="SaveToneInstructionsButton.Content" xml:space="preserve">
     <value>Save</value>
   </data>
   <data name="ServerAddressInvalidError" xml:space="preserve">
@@ -1332,6 +1362,18 @@
   </data>
   <data name="TomorrowReminderFormat" xml:space="preserve">
     <value>Tomorrow, {0}</value>
+  </data>
+  <data name="ToneInstructionsSavedTextBlock.Text" xml:space="preserve">
+    <value>Tone instructions saved.</value>
+  </data>
+  <data name="ToneInstructionsTextBox.PlaceholderText" xml:space="preserve">
+    <value>For example: Answer briefly in a friendly, casual tone.</value>
+  </data>
+  <data name="ToneInstructionsTextBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tone instructions</value>
+  </data>
+  <data name="ToneToggleSwitch.Header" xml:space="preserve">
+    <value>Use tone instructions</value>
   </data>
   <data name="ToolUndoButton.Content" xml:space="preserve">
     <value>Undo</value>

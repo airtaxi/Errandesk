@@ -13,6 +13,9 @@ public static class ResponseMappings
 
     public static UserResponse ToResponse(this UserDocument user) => new(user.Id, user.UserName, user.DisplayName, user.IsAdministrator, user.TimeZone, user.Language, ToUtcOffset(user.CreatedAt), ToUtcOffset(user.UpdatedAt), user.ChangeVersion, user.MorningBriefing is { } briefing ? new MorningBriefingSettings(briefing.IsEnabled, briefing.Time) : MorningBriefingSettings.Default);
 
+    /// <summary>The user's assistant instructions, or the defaults while the user never changed them.</summary>
+    public static AssistantInstructionSettings ToAssistantInstructionSettings(this UserDocument user) => user.AssistantInstructions is { } instructions ? new AssistantInstructionSettings(instructions.IsAdditionalInstructionsEnabled, instructions.AdditionalInstructions ?? "", instructions.IsToneEnabled, instructions.ToneInstructions ?? "") : AssistantInstructionSettings.Default;
+
     public static InviteResponse ToResponse(this InviteDocument invite) => new(invite.Id, invite.Code, invite.OwnerUserId, ToUtcOffset(invite.CreatedAt), ToUtcOffset(invite.ExpiresAt), ToUtcOffset(invite.UsedAt), invite.UsedByUserId);
 
     /// <summary>Maps a list with its owner and members, taking their names from <paramref name="users"/>.</summary>
