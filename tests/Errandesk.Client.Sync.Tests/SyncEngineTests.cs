@@ -80,6 +80,62 @@ public sealed class SyncEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task OfflineReminderChanges_AreSentWithTheirOperationIdsAndBodies()
+    {
+        var reminderId = Guid.CreateVersion7();
+        var originalAt = TestData.CreatedAt.AddDays(20);
+        var task = TestData.Task(Guid.CreateVersion7(), s_defaultListId, "Buy milk", 4, reminders: [TestData.Reminder(reminderId, originalAt)]);
+        await SeedAsync([task]);
+        _transport.IsOffline = true;
+        var changedAt = originalAt.AddHours(1);
+        _local.Data.UpdateReminder(task.Id, reminderId, new UpdateTaskReminderRequest { At = changedAt });
+        var added = _local.Data.AddReminder(task.Id, originalAt.AddDays(1));
+        var addedReminderId = added.Reminders[^1].Id;
+        _local.Data.DeleteReminder(task.Id, reminderId);
+
+        Assert.Equal(SyncOutcome.Offline, await _engine.SyncAsync(CancellationToken));
+        Assert.Equal(3, _local.Data.PendingOperationCount);
+        var queuedOperations = _local.Store.GetOperations();
+        _transport.SentOperations.Clear();
+        _transport.IsOffline = false;
+
+        Assert.Equal(SyncOutcome.Completed, await _engine.SyncAsync(CancellationToken));
+
+        Assert.Equal(0, _local.Data.PendingOperationCount);
+        Assert.Equal([$"PATCH api/tasks/{task.Id}/reminders/{reminderId}", $"POST api/tasks/{task.Id}/reminders", $"DELETE api/tasks/{task.Id}/reminders/{reminderId}"], _transport.SentOperations.Select(operation => $"{operation.Method} {operation.Path}"));
+        Assert.Equal(queuedOperations.Select(operation => operation.OperationId), _transport.SentOperations.Select(operation => operation.OperationId));
+        Assert.Equal(3, _transport.SentOperations.Select(operation => operation.OperationId).Distinct().Count());
+        var updateRequest = JsonSerializer.Deserialize(_transport.SentOperations[0].Body!, ErrandeskJsonSerializerContext.Default.UpdateTaskReminderRequest)!;
+        Assert.True(updateRequest.At.IsSpecified);
+        Assert.Equal(changedAt, updateRequest.At.Value);
+        var addRequest = JsonSerializer.Deserialize(_transport.SentOperations[1].Body!, ErrandeskJsonSerializerContext.Default.CreateTaskReminderRequest)!;
+        Assert.Equal(addedReminderId, addRequest.Id);
+        Assert.Equal(originalAt.AddDays(1), addRequest.At);
+        Assert.Null(_transport.SentOperations[2].Body);
+    }
+
+    [Fact]
+    public async Task ReminderConflict_WithoutRetryAfter_IsDroppedAfterThreeAttemptsAndTheTaskIsReadAgain()
+    {
+        var reminderId = Guid.CreateVersion7();
+        var reminderTime = TestData.CreatedAt.AddDays(20);
+        var task = TestData.Task(Guid.CreateVersion7(), s_defaultListId, "Buy milk", 4, reminders: [TestData.Reminder(reminderId, reminderTime)]);
+        await SeedAsync([task]);
+        _local.Data.UpdateReminder(task.Id, reminderId, new UpdateTaskReminderRequest { At = reminderTime.AddHours(1) });
+        var serverTask = TestData.Task(task.Id, s_defaultListId, "Changed elsewhere", 9, reminders: [TestData.Reminder(reminderId, reminderTime.AddHours(2))]);
+        _transport.RespondToOperation = _ => new SyncTransportResponse(409, """{"detail":"The task changed."}""");
+        _transport.RespondToRead = _ => ScriptedSyncTransport.Json(200, serverTask);
+
+        Assert.Equal(SyncOutcome.RetryLater, await _engine.SyncAsync(CancellationToken));
+        Assert.Equal(SyncOutcome.RetryLater, await _engine.SyncAsync(CancellationToken));
+        Assert.Equal(SyncOutcome.Completed, await _engine.SyncAsync(CancellationToken));
+
+        Assert.Equal(0, _local.Data.PendingOperationCount);
+        Assert.Equal([$"api/tasks/{task.Id}"], _transport.ReadPaths);
+        Assert.Equal(reminderTime.AddHours(2), Assert.Single(_local.Data.GetTask(task.Id)!.Reminders).At);
+    }
+
+    [Fact]
     public async Task AcknowledgedOperation_StoresTheServerVersionOnlyWhenNoLaterLocalChangeWaits()
     {
         await SeedAsync();

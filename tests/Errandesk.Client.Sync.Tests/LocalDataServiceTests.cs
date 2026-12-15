@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text.Json;
 using Errandesk.Client.Sync.Tests.Infrastructure;
 using Errandesk.Contracts;
+using Microsoft.Data.Sqlite;
 
 namespace Errandesk.Client.Sync.Tests;
 
@@ -73,10 +75,9 @@ public sealed class LocalDataServiceTests : IDisposable
         Assert.Equal([DayOfWeek.Thursday, DayOfWeek.Friday], repeating.Recurrence!.DaysOfWeek);
         Assert.Equal(1, repeating.Recurrence.Interval);
 
-        var completed = _local.Data.UpdateTask(task.Id, new UpdateTaskRequest { IsCompleted = true, ReminderAt = new DateTimeOffset(2031, 3, 13, 18, 30, 15, 123, TimeSpan.FromHours(9)).AddTicks(42) });
+        var completed = _local.Data.UpdateTask(task.Id, new UpdateTaskRequest { IsCompleted = true });
         Assert.True(completed.IsCompleted);
         Assert.Equal(TemporaryDataService.DefaultStartTime, completed.CompletedAt);
-        Assert.Equal(new DateTimeOffset(2031, 3, 13, 9, 30, 15, 123, TimeSpan.Zero), completed.ReminderAt);
 
         var withoutDueDate = _local.Data.UpdateTask(task.Id, new UpdateTaskRequest { DueDate = null, Body = null, IsCompleted = false });
         Assert.Null(withoutDueDate.DueDate);
@@ -108,6 +109,124 @@ public sealed class LocalDataServiceTests : IDisposable
         Assert.Equal(charger.Id, addRequest.Id);
         Assert.Equal(1, addRequest.SortOrder);
         Assert.Throws<LocalItemNotFoundException>(() => _local.Data.UpdateStep(task.Id, Guid.CreateVersion7(), new UpdateTaskStepRequest { Title = "Missing" }));
+    }
+
+    [Fact]
+    public void Reminders_InCreatedTasksAreSortedTruncatedAndDeduplicated()
+    {
+        var secondId = Guid.CreateVersion7();
+        var firstId = Guid.CreateVersion7();
+        var secondAt = new DateTimeOffset(2031, 3, 11, 10, 0, 15, 123, TimeSpan.FromHours(9)).AddTicks(42);
+        var firstAt = new DateTimeOffset(2031, 3, 10, 12, 0, 0, TimeSpan.Zero);
+
+        var task = _local.Data.CreateTask(new CreateTaskRequest("Call mom", Reminders: [new CreateTaskReminderRequest(secondAt, secondId), new CreateTaskReminderRequest(firstAt, firstId), new CreateTaskReminderRequest(firstAt.AddSeconds(30))]));
+
+        Assert.Equal([firstId, secondId], task.Reminders.Select(reminder => reminder.Id));
+        Assert.Equal([firstAt, new DateTimeOffset(2031, 3, 11, 1, 0, 15, 123, TimeSpan.Zero)], task.Reminders.Select(reminder => reminder.At));
+        Assert.All(task.Reminders, reminder => Assert.Null(reminder.SentAt));
+        var createRequest = JsonSerializer.Deserialize(_local.Store.GetOperations()[0].Body!, ErrandeskJsonSerializerContext.Default.CreateTaskRequest)!;
+        Assert.Equal([firstId, secondId], createRequest.Reminders!.Select(reminder => reminder.Id));
+        Assert.Equal(task.Reminders.Select(reminder => reminder.At), createRequest.Reminders!.Select(reminder => reminder.At));
+        Assert.Throws<InvalidOperationException>(() => _local.Data.CreateTask(new CreateTaskRequest("Duplicate IDs", Reminders: [new CreateTaskReminderRequest(firstAt, firstId), new CreateTaskReminderRequest(firstAt.AddHours(1), firstId)])));
+        Assert.Throws<InvalidOperationException>(() => _local.Data.CreateTask(new CreateTaskRequest("Too many", Reminders: [.. Enumerable.Range(1, LocalEditRules.MaximumRemindersPerTask + 1).Select(index => new CreateTaskReminderRequest(firstAt.AddHours(index)))])));
+    }
+
+    [Fact]
+    public void Reminders_AreAddedUpdatedAndRemovedWithOutboxOperations()
+    {
+        var task = _local.Data.CreateTask(new CreateTaskRequest("Pack"));
+        var later = new DateTimeOffset(2031, 3, 12, 12, 0, 0, TimeSpan.Zero);
+        var earlier = new DateTimeOffset(2031, 3, 11, 9, 0, 0, TimeSpan.Zero);
+
+        _local.Data.AddReminder(task.Id, later);
+        var addedEarlier = _local.Data.AddReminder(task.Id, earlier);
+        Assert.Equal([earlier, later], addedEarlier.Reminders.Select(reminder => reminder.At));
+        var unchanged = _local.Data.AddReminder(task.Id, earlier.AddSeconds(20));
+        Assert.Equal(addedEarlier.Reminders, unchanged.Reminders);
+        Assert.Equal(3, _local.Data.PendingOperationCount);
+
+        var reminderId = addedEarlier.Reminders[0].Id;
+        var laterReminderId = addedEarlier.Reminders[1].Id;
+        var changedAt = later.AddHours(2);
+        var updated = _local.Data.UpdateReminder(task.Id, reminderId, new UpdateTaskReminderRequest { At = changedAt });
+        Assert.Equal([laterReminderId, reminderId], updated.Reminders.Select(reminder => reminder.Id));
+        Assert.Equal(changedAt, updated.Reminders[1].At);
+        Assert.Null(updated.Reminders[1].SentAt);
+
+        var removed = _local.Data.DeleteReminder(task.Id, reminderId);
+        Assert.Equal([later], removed.Reminders.Select(reminder => reminder.At));
+        var operations = _local.Store.GetOperations();
+        Assert.Equal(["POST api/tasks", $"POST api/tasks/{task.Id}/reminders", $"POST api/tasks/{task.Id}/reminders", $"PATCH api/tasks/{task.Id}/reminders/{reminderId}", $"DELETE api/tasks/{task.Id}/reminders/{reminderId}"], operations.Select(operation => $"{operation.Method} {operation.Path}"));
+        Assert.Null(operations[4].Body);
+        var addRequest = JsonSerializer.Deserialize(operations[1].Body!, ErrandeskJsonSerializerContext.Default.CreateTaskReminderRequest)!;
+        Assert.Equal(laterReminderId, addRequest.Id);
+        Assert.Equal(later, addRequest.At);
+        var updateRequest = JsonSerializer.Deserialize(operations[3].Body!, ErrandeskJsonSerializerContext.Default.UpdateTaskReminderRequest)!;
+        Assert.True(updateRequest.At.IsSpecified);
+        Assert.Equal(changedAt, updateRequest.At.Value);
+        Assert.Throws<LocalItemNotFoundException>(() => _local.Data.UpdateReminder(task.Id, Guid.CreateVersion7(), new UpdateTaskReminderRequest { At = earlier }));
+        Assert.Throws<LocalItemNotFoundException>(() => _local.Data.DeleteReminder(task.Id, Guid.CreateVersion7()));
+    }
+
+    [Fact]
+    public void UpdatingAReminderTime_ClearsItsSentTimeAndMakesItDueAgain()
+    {
+        var reminderId = Guid.CreateVersion7();
+        var originalAt = new DateTimeOffset(2031, 3, 20, 9, 0, 0, TimeSpan.Zero);
+        var task = TestData.Task(Guid.CreateVersion7(), s_defaultListId, "Call mom", 7, reminders: [TestData.Reminder(reminderId, originalAt, originalAt.AddMinutes(1))]);
+        _local.Data.ApplyRemoteChanges(TestData.Changes(8, tasks: [task]), isFullSnapshot: false);
+        Assert.Empty(_local.Data.GetOpenTasksWithReminders());
+
+        var changedAt = originalAt.AddHours(2);
+        var updated = _local.Data.UpdateReminder(task.Id, reminderId, new UpdateTaskReminderRequest { At = changedAt });
+
+        var reminder = Assert.Single(updated.Reminders);
+        Assert.Equal(changedAt, reminder.At);
+        Assert.Null(reminder.SentAt);
+        Assert.Equal([task.Id], _local.Data.GetOpenTasksWithReminders().Select(taskWithReminder => taskWithReminder.Id));
+    }
+
+    [Fact]
+    public void Reminders_EnforceTheLimitAndIgnoreDuplicateIds()
+    {
+        var start = new DateTimeOffset(2031, 3, 11, 9, 0, 0, TimeSpan.Zero);
+        var task = _local.Data.CreateTask(new CreateTaskRequest("Busy day", Reminders: [new CreateTaskReminderRequest(start)]));
+        for (var index = 1; index < LocalEditRules.MaximumRemindersPerTask; index++) _local.Data.AddReminder(task.Id, start.AddHours(index));
+        var fullTask = _local.Data.GetTask(task.Id)!;
+        Assert.Equal(LocalEditRules.MaximumRemindersPerTask, fullTask.Reminders.Count);
+
+        var operationCount = _local.Data.PendingOperationCount;
+        Assert.Throws<InvalidOperationException>(() => _local.Data.AddReminder(task.Id, start.AddHours(20)));
+        Assert.Equal(operationCount, _local.Data.PendingOperationCount);
+
+        var duplicateId = Guid.CreateVersion7();
+        var duplicateTask = _local.Data.CreateTask(new CreateTaskRequest("Duplicate ID", Reminders: [new CreateTaskReminderRequest(start.AddDays(1), duplicateId)]));
+        var duplicateOperationCount = _local.Data.PendingOperationCount;
+        var unchanged = _local.Data.AddReminder(duplicateTask.Id, start.AddDays(2), duplicateId);
+        Assert.Equal([duplicateId], unchanged.Reminders.Select(reminder => reminder.Id));
+        Assert.Equal(duplicateOperationCount, _local.Data.PendingOperationCount);
+
+        _local.Data.DeleteReminder(task.Id, fullTask.Reminders[0].Id);
+        var added = _local.Data.AddReminder(task.Id, start.AddHours(20));
+        Assert.Equal(LocalEditRules.MaximumRemindersPerTask, added.Reminders.Count);
+    }
+
+    [Fact]
+    public void Store_ReminderIndex_HoldsTheEarliestUnsentReminderOfOpenTasks()
+    {
+        var start = new DateTimeOffset(2031, 3, 11, 9, 0, 0, TimeSpan.Zero);
+        var openTask = TestData.Task(Guid.CreateVersion7(), s_defaultListId, "Open task", 6, reminders: [TestData.Reminder(Guid.CreateVersion7(), start.AddHours(2)), TestData.Reminder(Guid.CreateVersion7(), start, start.AddMinutes(1)), TestData.Reminder(Guid.CreateVersion7(), start.AddHours(1))]);
+        var sentTask = TestData.Task(Guid.CreateVersion7(), s_defaultListId, "Sent task", 7, reminders: [TestData.Reminder(Guid.CreateVersion7(), start, start.AddMinutes(1))]);
+        var completedTask = TestData.Task(Guid.CreateVersion7(), s_defaultListId, "Completed task", 8, reminders: [TestData.Reminder(Guid.CreateVersion7(), start)]) with { IsCompleted = true };
+        _local.Data.ApplyRemoteChanges(TestData.Changes(9, tasks: [openTask, sentTask, completedTask]), isFullSnapshot: false);
+
+        Assert.Equal([openTask.Id], _local.Data.GetOpenTasksWithReminders().Select(task => task.Id));
+        using var connection = new SqliteConnection($"Data Source={_local.DatabasePath};Mode=ReadOnly;Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT next_reminder_at FROM tasks WHERE id = $id";
+        command.Parameters.AddWithValue("$id", openTask.Id.ToString("D"));
+        Assert.Equal(start.AddHours(1).ToUniversalTime().ToString("O", CultureInfo.InvariantCulture), command.ExecuteScalar());
     }
 
     [Fact]

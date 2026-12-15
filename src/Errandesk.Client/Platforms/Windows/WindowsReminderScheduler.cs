@@ -40,11 +40,11 @@ public sealed class WindowsReminderScheduler : IReminderScheduler
         {
             var notifier = ToastNotificationManager.CreateToastNotifier();
             var earliestTime = DateTimeOffset.UtcNow + s_minimumLeadTime;
-            var remindersByTag = reminders.Where(reminder => reminder.ReminderAt > earliestTime).OrderBy(reminder => reminder.ReminderAt).Take(MaximumScheduledCount).ToDictionary(reminder => CreateTag(reminder.TaskId));
+            var remindersByTag = reminders.Where(reminder => reminder.At > earliestTime).OrderBy(reminder => reminder.At).Take(MaximumScheduledCount).ToDictionary(reminder => CreateTag(reminder.ReminderId));
 
             foreach (var scheduledNotification in notifier.GetScheduledToastNotifications().Where(notification => notification.Group == ReminderGroup))
             {
-                if (remindersByTag.TryGetValue(scheduledNotification.Tag, out var reminder) && scheduledNotification.DeliveryTime == reminder.ReminderAt && scheduledNotification.Content.GetXml() == CreateContent(reminder).GetXml())
+                if (remindersByTag.TryGetValue(scheduledNotification.Tag, out var reminder) && scheduledNotification.DeliveryTime == reminder.At && scheduledNotification.Content.GetXml() == CreateContent(reminder).GetXml())
                 {
                     remindersByTag.Remove(scheduledNotification.Tag);
                     continue;
@@ -53,7 +53,7 @@ public sealed class WindowsReminderScheduler : IReminderScheduler
                 notifier.RemoveFromSchedule(scheduledNotification);
             }
 
-            foreach (var reminder in remindersByTag.Values) notifier.AddToSchedule(new ScheduledToastNotification(CreateContent(reminder), reminder.ReminderAt) { Tag = CreateTag(reminder.TaskId), Group = ReminderGroup });
+            foreach (var reminder in remindersByTag.Values) notifier.AddToSchedule(new ScheduledToastNotification(CreateContent(reminder), reminder.At) { Tag = CreateTag(reminder.ReminderId), Group = ReminderGroup });
         }
         catch (Exception exception) when (exception is not OutOfMemoryException) { }
 
@@ -73,7 +73,7 @@ public sealed class WindowsReminderScheduler : IReminderScheduler
         return Task.CompletedTask;
     }
 
-    private static string CreateTag(Guid taskId) => taskId.ToString("N");
+    private static string CreateTag(Guid reminderId) => reminderId.ToString("N");
 
     private static XmlDocument CreateContent(ReminderNotification reminder)
     {

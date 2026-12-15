@@ -35,18 +35,18 @@ public static class DateDisplayHelper
     /// <summary>
     /// Formats a reminder time in local time: the day as for due dates, followed by the time of day.
     /// </summary>
-    public static string FormatReminder(DateTimeOffset reminderAt)
+    public static string FormatReminder(DateTimeOffset value)
     {
-        var localTime = reminderAt.ToLocalTime();
+        var localTime = value.ToLocalTime();
         return string.Format(CultureInfo.CurrentCulture, LocalizedStrings.Get("ReminderDateTimeFormat"), FormatDueDate(DateOnly.FromDateTime(localTime.DateTime), Today), FormatTime(localTime));
     }
 
     /// <summary>
     /// Formats a reminder suggestion of the reminder menu: the short day of the week and the time of day.
     /// </summary>
-    public static string FormatReminderSuggestion(DateTimeOffset reminderAt)
+    public static string FormatReminderSuggestion(DateTimeOffset value)
     {
-        var localTime = reminderAt.ToLocalTime();
+        var localTime = value.ToLocalTime();
         return string.Format(CultureInfo.CurrentCulture, LocalizedStrings.Get("ReminderDateTimeFormat"), localTime.ToString("ddd", CultureInfo.CurrentCulture), FormatTime(localTime));
     }
 

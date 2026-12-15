@@ -1,7 +1,7 @@
 namespace Errandesk.Server.Data;
 
 /// <summary>
-/// A task with its embedded steps.
+/// A task with its embedded steps and reminders.
 /// </summary>
 public sealed class TaskDocument : DocumentBase
 {
@@ -33,20 +33,7 @@ public sealed class TaskDocument : DocumentBase
 
     public List<TaskStepDocument> Steps { get; set; } = [];
 
-    /// <summary>When the reminder is due, in UTC.</summary>
-    public DateTime? ReminderAt { get; set; }
-
-    /// <summary>The user who set the reminder and receives its push notifications.</summary>
-    public Guid? ReminderSetByUserId { get; set; }
-
-    /// <summary>When the reminder was handled by the dispatcher; a handled reminder is not sent again.</summary>
-    public DateTime? ReminderSentAt { get; set; }
-
-    /// <summary>When a dispatcher claimed the reminder for sending.</summary>
-    public DateTime? ReminderClaimedAt { get; set; }
-
-    /// <summary>Identifies the claim, so only the claiming dispatcher marks the reminder as sent.</summary>
-    public Guid? ReminderClaimId { get; set; }
+    public List<TaskReminderDocument> Reminders { get; set; } = [];
 
     /// <summary>The repeat rule, or <see langword="null"/> when the task does not repeat.</summary>
     public TaskRecurrenceDocument? Recurrence { get; set; }
@@ -60,15 +47,28 @@ public sealed class TaskDocument : DocumentBase
     /// <summary>ID of the task in <see cref="ExternalSource"/>.</summary>
     public string? ExternalId { get; set; }
 
-    /// <summary>Sets or removes the reminder, attributing it to <paramref name="userId"/> and making it due for sending again.</summary>
-    public void SetReminder(DateTime? reminderAt, Guid userId)
+    /// <summary>Returns the reminder with the given ID that belongs to <paramref name="userId"/>, or <see langword="null"/> when there is none.</summary>
+    public TaskReminderDocument? FindReminder(Guid reminderId, Guid userId) => Reminders.Find(reminder => reminder.Id == reminderId && reminder.UserId == userId);
+
+    /// <summary>Adds a reminder for <paramref name="userId"/> at the given UTC time.</summary>
+    public TaskReminderDocument AddReminder(Guid reminderId, Guid userId, DateTime at)
     {
-        ReminderAt = reminderAt;
-        ReminderSetByUserId = reminderAt is null ? null : userId;
-        ReminderSentAt = null;
-        ReminderClaimedAt = null;
-        ReminderClaimId = null;
+        var reminder = new TaskReminderDocument { Id = reminderId, UserId = userId, At = at };
+        Reminders.Add(reminder);
+        return reminder;
     }
+
+    /// <summary>Changes the time of <paramref name="reminder"/> and clears its sent time and claim so it is sent again.</summary>
+    public void UpdateReminder(TaskReminderDocument reminder, DateTime at)
+    {
+        reminder.At = at;
+        reminder.SentAt = null;
+        reminder.ClaimedAt = null;
+        reminder.ClaimId = null;
+    }
+
+    /// <summary>Removes <paramref name="reminder"/> from the task.</summary>
+    public void RemoveReminder(TaskReminderDocument reminder) => Reminders.Remove(reminder);
 
     /// <summary>The My Day date of <paramref name="userId"/>, or <see langword="null"/> when the task is not in that user's My Day.</summary>
     public DateOnly? GetMyDayDate(Guid userId) => userId == OwnerUserId ? MyDayDate : MemberMyDayDates.Find(entry => entry.UserId == userId)?.Date;

@@ -22,12 +22,12 @@ public sealed class ReminderBootReceiver : BroadcastReceiver
         List<ReminderNotification> remainingReminders = [];
         foreach (var reminder in store.Read())
         {
-            if (reminder.ReminderAt > now)
+            if (reminder.At > now)
             {
                 ReminderAlarms.Set(context, reminder);
                 remainingReminders.Add(reminder);
             }
-            else if (now - reminder.ReminderAt <= s_maximumLateness) ReminderNotifications.Post(context, reminder);
+            else if (now - reminder.At <= s_maximumLateness) ReminderNotifications.Post(context, reminder);
         }
 
         store.Write(remainingReminders);

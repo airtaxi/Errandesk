@@ -8,5 +8,5 @@ namespace Errandesk.Server.Agent;
 /// <param name="DueDate">Due date as <c>yyyy-MM-dd</c>.</param>
 /// <param name="IsImportant">Whether the task is marked as important.</param>
 /// <param name="Steps">Progress of the steps, such as <c>1 of 3 done</c>.</param>
-/// <param name="Reminder">Local date and time of the reminder as <c>yyyy-MM-dd HH:mm</c>.</param>
-public sealed record MorningBriefingTaskData(string Title, string List, string? DueDate, bool IsImportant, string? Steps, string? Reminder);
+/// <param name="Reminders">Local date and times of the user's unsent reminders as <c>yyyy-MM-dd HH:mm</c>, in ascending order.</param>
+public sealed record MorningBriefingTaskData(string Title, string List, string? DueDate, bool IsImportant, string? Steps, IReadOnlyList<string> Reminders);

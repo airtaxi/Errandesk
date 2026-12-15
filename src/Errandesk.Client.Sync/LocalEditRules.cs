@@ -11,6 +11,9 @@ internal static class LocalEditRules
     /// <summary>Length of the note excerpts in task responses, as the server creates them.</summary>
     public const int ExcerptLength = 160;
 
+    /// <summary>Maximum number of reminders one user can have on a task.</summary>
+    public const int MaximumRemindersPerTask = 10;
+
     /// <summary>
     /// Removes the part below a millisecond and converts to UTC, as the server stores times.
     /// </summary>
@@ -34,7 +37,19 @@ internal static class LocalEditRules
         List<TaskStepResponse> steps = [];
         foreach (var stepRequest in request.Steps ?? []) steps.Add(new TaskStepResponse(stepRequest.Id ?? Guid.CreateVersion7(), stepRequest.Title.Trim(), stepRequest.IsCompleted, stepRequest.SortOrder ?? GetNextStepSortOrder(steps)));
 
-        var task = new TaskItemResponse(id, listId, request.Title.Trim(), request.Body ?? "", request.IsImportant, request.IsCompleted, request.IsCompleted ? now : null, request.DueDate, request.IsInMyDay ? today : null, request.IsInMyDay, sortOrder, steps, now, now, 0, [], request.ReminderAt is { } reminderAt ? Truncate(reminderAt) : null);
+        List<TaskReminderResponse> reminders = [];
+        foreach (var reminderRequest in request.Reminders ?? [])
+        {
+            var reminderId = reminderRequest.Id ?? Guid.CreateVersion7();
+            if (reminders.Any(reminder => reminder.Id == reminderId)) throw new InvalidOperationException("Reminder IDs must be unique within a task.");
+            var reminderTime = Truncate(reminderRequest.At);
+            if (reminders.Any(reminder => IsSameMinute(reminder.At, reminderTime))) continue;
+            if (reminders.Count >= MaximumRemindersPerTask) throw new InvalidOperationException($"A task can have at most {MaximumRemindersPerTask} reminders.");
+            reminders.Add(new TaskReminderResponse(reminderId, reminderTime, null));
+        }
+        reminders.Sort((first, second) => first.At.CompareTo(second.At));
+
+        var task = new TaskItemResponse(id, listId, request.Title.Trim(), request.Body ?? "", request.IsImportant, request.IsCompleted, request.IsCompleted ? now : null, request.DueDate, request.IsInMyDay ? today : null, request.IsInMyDay, sortOrder, steps, reminders, now, now, 0, []);
         return request.Recurrence is { } recurrence ? ApplyRecurrence(task, recurrence, today) : task;
     }
 
@@ -49,7 +64,6 @@ internal static class LocalEditRules
         if (request.DueDate.IsSpecified) updatedTask = updatedTask with { DueDate = request.DueDate.Value, Recurrence = request.DueDate.Value is null ? null : updatedTask.Recurrence };
         if (request.IsInMyDay.IsSpecified) updatedTask = updatedTask with { MyDayDate = request.IsInMyDay.Value ? today : null, IsInMyDay = request.IsInMyDay.Value };
         if (request.SortOrder.IsSpecified) updatedTask = updatedTask with { SortOrder = request.SortOrder.Value };
-        if (request.ReminderAt.IsSpecified) updatedTask = updatedTask with { ReminderAt = request.ReminderAt.Value is { } reminderAt ? Truncate(reminderAt) : null, ReminderSetByUserId = null };
         if (request.Recurrence.IsSpecified) updatedTask = request.Recurrence.Value is { } recurrence ? ApplyRecurrence(updatedTask, recurrence, today) : updatedTask with { Recurrence = null };
         return updatedTask;
     }
@@ -81,6 +95,45 @@ internal static class LocalEditRules
     };
 
     public static TaskItemResponse RemoveStep(TaskItemResponse task, Guid stepId, DateTimeOffset now) => task with { Steps = [.. task.Steps.Where(step => step.Id != stepId)], UpdatedAt = now };
+
+    /// <summary>
+    /// Adds a reminder. A reminder with the same ID or a time in the same minute as an existing reminder leaves the task unchanged.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The task already has the maximum number of reminders.</exception>
+    public static TaskItemResponse AddReminder(TaskItemResponse task, CreateTaskReminderRequest request, Guid reminderId, DateTimeOffset now)
+    {
+        if (task.Reminders.Any(reminder => reminder.Id == reminderId)) return task;
+        var reminderTime = Truncate(request.At);
+        if (task.Reminders.Any(reminder => IsSameMinute(reminder.At, reminderTime))) return task;
+        if (task.Reminders.Count >= MaximumRemindersPerTask) throw new InvalidOperationException($"A task can have at most {MaximumRemindersPerTask} reminders.");
+
+        TaskReminderResponse[] reminders = [.. task.Reminders.Append(new TaskReminderResponse(reminderId, reminderTime, null)).OrderBy(reminder => reminder.At)];
+        return task with { Reminders = reminders, UpdatedAt = now };
+    }
+
+    /// <summary>
+    /// Changes the time of a reminder and clears its sent time; a changed time makes it due again.
+    /// </summary>
+    /// <exception cref="LocalItemNotFoundException">The task has no reminder with <paramref name="reminderId"/>.</exception>
+    public static TaskItemResponse UpdateReminder(TaskItemResponse task, Guid reminderId, UpdateTaskReminderRequest request, DateTimeOffset now)
+    {
+        if (task.Reminders.All(reminder => reminder.Id != reminderId)) throw new LocalItemNotFoundException("reminder", reminderId);
+
+        var reminders = task.Reminders.Select(reminder => reminder.Id == reminderId ? ApplyReminderUpdate(reminder, request) : reminder);
+        return task with { Reminders = [.. reminders.OrderBy(reminder => reminder.At)], UpdatedAt = now };
+    }
+
+    /// <exception cref="LocalItemNotFoundException">The task has no reminder with <paramref name="reminderId"/>.</exception>
+    public static TaskItemResponse RemoveReminder(TaskItemResponse task, Guid reminderId, DateTimeOffset now)
+    {
+        if (task.Reminders.All(reminder => reminder.Id != reminderId)) throw new LocalItemNotFoundException("reminder", reminderId);
+
+        return task with { Reminders = [.. task.Reminders.Where(reminder => reminder.Id != reminderId)], UpdatedAt = now };
+    }
+
+    private static TaskReminderResponse ApplyReminderUpdate(TaskReminderResponse reminder, UpdateTaskReminderRequest request) => request.At.IsSpecified ? reminder with { At = Truncate(request.At.Value), SentAt = null } : reminder;
+
+    private static bool IsSameMinute(DateTimeOffset first, DateTimeOffset second) => first.UtcTicks / TimeSpan.TicksPerMinute == second.UtcTicks / TimeSpan.TicksPerMinute;
 
     public static NoteResponse CreateNote(CreateNoteRequest request, Guid id, IEnumerable<Guid> linkedTaskIds, DateTimeOffset now) => new(id, (request.Title ?? "").Trim(), request.Content ?? "", NormalizeTags(request.Tags), [.. linkedTaskIds.Distinct()], request.IsPinned, now, now, 0);
 

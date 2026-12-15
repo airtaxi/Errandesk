@@ -70,8 +70,8 @@ public sealed class MorningBriefingWriter(IServiceProvider serviceProvider, User
     private static MorningBriefingTaskData CreateTaskData(TaskItemResponse task, Dictionary<Guid, string> listNames, string timeZone)
     {
         var steps = task.Steps.Count == 0 ? null : string.Create(CultureInfo.InvariantCulture, $"{task.Steps.Count(step => step.IsCompleted)} of {task.Steps.Count} done");
-        var reminder = task.ReminderAt is { } reminderAt ? FormatLocal(reminderAt, timeZone) : null;
-        return new MorningBriefingTaskData(task.Title, listNames.GetValueOrDefault(task.ListId, ""), task.DueDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), task.IsImportant, steps, reminder);
+        IReadOnlyList<string> reminders = [.. task.Reminders.Where(reminder => reminder.SentAt is null).Select(reminder => FormatLocal(reminder.At, timeZone))];
+        return new MorningBriefingTaskData(task.Title, listNames.GetValueOrDefault(task.ListId, ""), task.DueDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), task.IsImportant, steps, reminders);
     }
 
     private static string FormatLocal(DateTimeOffset value, string timeZone) => UserTimeZones.ToLocal(value.UtcDateTime, timeZone).ToString(LocalDateTimeFormat, CultureInfo.InvariantCulture);

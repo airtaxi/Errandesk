@@ -46,16 +46,58 @@ public sealed class ReminderDispatcherTests(MongoDbContainerFixture mongoDb)
         Assert.Equal(due.ListId.ToString(), androidDelivery.Notification.Data[ReminderNotificationText.ListIdKey]);
         Assert.Equal("abcdef", Assert.Single(_iosSender.Sent).PushToken);
         var stored = await server.FindRawAsync(server.Database.Tasks, due.Id);
-        Assert.Equal(Now.UtcDateTime, stored.ReminderSentAt);
-        Assert.Null(stored.ReminderClaimedAt);
-        Assert.Null(stored.ReminderClaimId);
+        var storedReminder = Assert.Single(stored.Reminders, reminder => reminder.Id == due.Reminders[0].Id);
+        Assert.Equal(Now.UtcDateTime, storedReminder.SentAt);
+        Assert.Null(storedReminder.ClaimedAt);
+        Assert.Null(storedReminder.ClaimId);
         Assert.True(stored.ChangeVersion > due.ChangeVersion);
 
         server.TimeProvider.Advance(TimeSpan.FromMinutes(10));
         Assert.Equal(1, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
         Assert.Equal(["Call the dentist", "Buy flowers"], _androidSender.Sent.Select(delivery => delivery.Notification.Title));
-        Assert.NotNull((await server.FindRawAsync(server.Database.Tasks, later.Id)).ReminderSentAt);
-        Assert.Null((await server.FindRawAsync(server.Database.Tasks, completed.Id)).ReminderSentAt);
+        var storedLater = await server.FindRawAsync(server.Database.Tasks, later.Id);
+        Assert.NotNull(Assert.Single(storedLater.Reminders).SentAt);
+        var storedCompleted = await server.FindRawAsync(server.Database.Tasks, completed.Id);
+        Assert.Null(Assert.Single(storedCompleted.Reminders).SentAt);
+    }
+
+    [Fact]
+    public async Task Dispatch_SendsSeveralRemindersOfOneTaskSeparately()
+    {
+        await using var server = await StartServerAsync();
+        var alice = await server.RegisterAsync("alice");
+        await RegisterDeviceAsync(alice, DevicePlatforms.Android, "token");
+        var firstReminderId = Guid.CreateVersion7();
+        var secondReminderId = Guid.CreateVersion7();
+        var thirdReminderId = Guid.CreateVersion7();
+        var task = await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Take medicine", Reminders: [new CreateTaskReminderRequest(Now.AddMinutes(-1), firstReminderId), new CreateTaskReminderRequest(Now.AddMinutes(10), secondReminderId), new CreateTaskReminderRequest(Now.AddMinutes(20), thirdReminderId)]), HttpStatusCode.Created);
+        var dispatcher = server.Services.GetRequiredService<ReminderDispatcher>();
+
+        Assert.Equal(1, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
+        var afterFirst = await server.FindRawAsync(server.Database.Tasks, task.Id);
+        Assert.Equal(Now.UtcDateTime, afterFirst.Reminders.Single(reminder => reminder.Id == firstReminderId).SentAt);
+        Assert.Null(afterFirst.Reminders.Single(reminder => reminder.Id == secondReminderId).SentAt);
+        Assert.Null(afterFirst.Reminders.Single(reminder => reminder.Id == thirdReminderId).SentAt);
+        Assert.Single(_androidSender.Sent);
+
+        server.TimeProvider.Advance(TimeSpan.FromMinutes(10));
+        Assert.Equal(1, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
+        var afterSecond = await server.FindRawAsync(server.Database.Tasks, task.Id);
+        Assert.Equal(Now.AddMinutes(10).UtcDateTime, afterSecond.Reminders.Single(reminder => reminder.Id == secondReminderId).SentAt);
+        Assert.Null(afterSecond.Reminders.Single(reminder => reminder.Id == thirdReminderId).SentAt);
+        Assert.Equal(2, _androidSender.Sent.Count);
+
+        server.TimeProvider.Advance(TimeSpan.FromMinutes(10));
+        Assert.Equal(1, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
+        var afterThird = await server.FindRawAsync(server.Database.Tasks, task.Id);
+        Assert.All(afterThird.Reminders, reminder =>
+        {
+            Assert.NotNull(reminder.SentAt);
+            Assert.Null(reminder.ClaimedAt);
+            Assert.Null(reminder.ClaimId);
+        });
+        Assert.Equal(["Take medicine", "Take medicine", "Take medicine"], _androidSender.Sent.Select(delivery => delivery.Notification.Title));
+        Assert.Equal(0, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -79,16 +121,32 @@ public sealed class ReminderDispatcherTests(MongoDbContainerFixture mongoDb)
         await using var server = await StartServerAsync();
         var alice = await server.RegisterAsync("alice");
         await RegisterDeviceAsync(alice, DevicePlatforms.Android, "token");
-        List<Guid> taskIds = [];
-        for (var index = 0; index < 25; index++) taskIds.Add((await CreateTaskAsync(alice, $"Reminder {index}", Now.AddMinutes(-index))).Id);
+        List<(string Title, int ReminderCount)> tasks = [];
+        var reminderIndex = 0;
+        for (var taskIndex = 0; taskIndex < 10; taskIndex++)
+        {
+            var reminderCount = taskIndex % 2 == 0 ? 2 : 3;
+            var title = $"Reminder {taskIndex}";
+            DateTimeOffset[] reminderTimes = [.. Enumerable.Range(0, reminderCount).Select(_ => Now.AddMinutes(-reminderIndex++))];
+            var created = await CreateTaskWithRemindersAsync(alice, title, reminderTimes);
+            tasks.Add((title, created.Reminders.Count));
+        }
         var dispatcher = server.Services.GetRequiredService<ReminderDispatcher>();
 
         var handledCounts = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Task.Run(() => dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken), TestContext.Current.CancellationToken)));
 
         Assert.Equal(25, handledCounts.Sum());
         Assert.Equal(25, _androidSender.Sent.Count);
-        Assert.Equal(taskIds.Order(), _androidSender.Sent.Select(delivery => Guid.Parse(delivery.Notification.Data[ReminderNotificationText.TaskIdKey])).Order());
+        foreach (var (title, reminderCount) in tasks) Assert.Equal(reminderCount, _androidSender.Sent.Count(delivery => delivery.Notification.Title == title));
         Assert.Equal(0, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
+        var storedTasks = await server.Database.Tasks.Find(Builders<TaskDocument>.Filter.Empty).ToListAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(25, storedTasks.Sum(task => task.Reminders.Count(reminder => reminder.SentAt is not null)));
+        Assert.All(storedTasks, task => Assert.All(task.Reminders, reminder =>
+        {
+            Assert.NotNull(reminder.SentAt);
+            Assert.Null(reminder.ClaimedAt);
+            Assert.Null(reminder.ClaimId);
+        }));
     }
 
     [Fact]
@@ -98,8 +156,10 @@ public sealed class ReminderDispatcherTests(MongoDbContainerFixture mongoDb)
         var alice = await server.RegisterAsync("alice");
         await RegisterDeviceAsync(alice, DevicePlatforms.Android, "token");
         var task = await CreateTaskAsync(alice, "Claimed elsewhere", Now.AddMinutes(-1));
-        var update = Builders<TaskDocument>.Update.Set(stored => stored.ReminderClaimedAt, Now.UtcDateTime.AddSeconds(-30)).Set(stored => stored.ReminderClaimId, Guid.CreateVersion7());
-        await server.Database.Tasks.UpdateOneAsync(stored => stored.Id == task.Id, update, cancellationToken: TestContext.Current.CancellationToken);
+        var reminderId = task.Reminders[0].Id;
+        var abandonedClaimFilter = Builders<TaskDocument>.Filter.Eq(stored => stored.Id, task.Id) & Builders<TaskDocument>.Filter.ElemMatch(stored => stored.Reminders, reminder => reminder.Id == reminderId);
+        var update = Builders<TaskDocument>.Update.Set("reminders.$.claimedAt", Now.UtcDateTime.AddSeconds(-30)).Set("reminders.$.claimId", Guid.CreateVersion7());
+        await server.Database.Tasks.UpdateOneAsync(abandonedClaimFilter, update, cancellationToken: TestContext.Current.CancellationToken);
         var dispatcher = server.Services.GetRequiredService<ReminderDispatcher>();
 
         Assert.Equal(0, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
@@ -109,7 +169,10 @@ public sealed class ReminderDispatcherTests(MongoDbContainerFixture mongoDb)
         Assert.Equal(1, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
 
         Assert.Single(_androidSender.Sent);
-        Assert.NotNull((await server.FindRawAsync(server.Database.Tasks, task.Id)).ReminderSentAt);
+        var storedReminder = Assert.Single((await server.FindRawAsync(server.Database.Tasks, task.Id)).Reminders);
+        Assert.NotNull(storedReminder.SentAt);
+        Assert.Null(storedReminder.ClaimedAt);
+        Assert.Null(storedReminder.ClaimId);
     }
 
     [Fact]
@@ -129,7 +192,7 @@ public sealed class ReminderDispatcherTests(MongoDbContainerFixture mongoDb)
         var remainingDevices = await alice.Client.GetAsync<IReadOnlyList<DeviceResponse>>("/api/devices");
         Assert.Equal([validAndroid.Id], remainingDevices.Select(device => device.Id));
         Assert.DoesNotContain(remainingDevices, device => device.Id == staleAndroid.Id || device.Id == staleIphone.Id);
-        Assert.NotNull((await server.FindRawAsync(server.Database.Tasks, task.Id)).ReminderSentAt);
+        Assert.NotNull(Assert.Single((await server.FindRawAsync(server.Database.Tasks, task.Id)).Reminders).SentAt);
     }
 
     [Fact]
@@ -143,16 +206,19 @@ public sealed class ReminderDispatcherTests(MongoDbContainerFixture mongoDb)
         var dispatcher = server.Services.GetRequiredService<ReminderDispatcher>();
 
         await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken);
-        var afterFailure = await server.FindRawAsync(server.Database.Tasks, task.Id);
-        Assert.Null(afterFailure.ReminderSentAt);
-        Assert.NotNull(afterFailure.ReminderClaimId);
+        var afterFailure = Assert.Single((await server.FindRawAsync(server.Database.Tasks, task.Id)).Reminders);
+        Assert.Null(afterFailure.SentAt);
+        Assert.NotNull(afterFailure.ClaimId);
         Assert.Equal(0, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
 
         _androidSender.GetResult = _ => PushSendResult.Delivered;
         server.TimeProvider.Advance(TimeSpan.FromMinutes(3));
         Assert.Equal(1, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
         Assert.Equal(2, _androidSender.Sent.Count);
-        Assert.NotNull((await server.FindRawAsync(server.Database.Tasks, task.Id)).ReminderSentAt);
+        var retried = Assert.Single((await server.FindRawAsync(server.Database.Tasks, task.Id)).Reminders);
+        Assert.NotNull(retried.SentAt);
+        Assert.Null(retried.ClaimedAt);
+        Assert.Null(retried.ClaimId);
     }
 
     [Fact]
@@ -162,16 +228,18 @@ public sealed class ReminderDispatcherTests(MongoDbContainerFixture mongoDb)
         var alice = await server.RegisterAsync("alice");
         await RegisterDeviceAsync(alice, DevicePlatforms.Android, "token");
         var stale = await CreateTaskAsync(alice, "Long ago", Now.AddHours(-25));
+        var reminderId = stale.Reminders[0].Id;
         var dispatcher = server.Services.GetRequiredService<ReminderDispatcher>();
 
         Assert.Equal(1, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
         Assert.Empty(_androidSender.Sent);
-        Assert.NotNull((await server.FindRawAsync(server.Database.Tasks, stale.Id)).ReminderSentAt);
+        Assert.NotNull(Assert.Single((await server.FindRawAsync(server.Database.Tasks, stale.Id)).Reminders).SentAt);
 
-        await alice.Client.PatchAsync<TaskItemResponse>($"{TasksPath}/{stale.Id}", new UpdateTaskRequest { ReminderAt = Now.AddMinutes(5) });
+        await alice.Client.PatchAsync<TaskItemResponse>($"{TasksPath}/{stale.Id}/reminders/{reminderId}", new UpdateTaskReminderRequest { At = Now.AddMinutes(5) });
         server.TimeProvider.Advance(TimeSpan.FromMinutes(5));
         Assert.Equal(1, await dispatcher.DispatchDueRemindersAsync(TestContext.Current.CancellationToken));
         Assert.Equal("Long ago", Assert.Single(_androidSender.Sent).Notification.Title);
+        Assert.NotNull(Assert.Single((await server.FindRawAsync(server.Database.Tasks, stale.Id)).Reminders).SentAt);
     }
 
     [Fact]
@@ -181,15 +249,17 @@ public sealed class ReminderDispatcherTests(MongoDbContainerFixture mongoDb)
         var alice = await server.RegisterAsync("alice");
         await RegisterDeviceAsync(alice, DevicePlatforms.Android, "token");
         var task = await CreateTaskAsync(alice, "Moving target", Now);
-        var newReminderAt = Now.AddHours(1);
-        _androidSender.WhileSending = () => alice.Client.PatchAsync<TaskItemResponse>($"{TasksPath}/{task.Id}", new UpdateTaskRequest { ReminderAt = newReminderAt });
+        var reminderId = task.Reminders[0].Id;
+        var newReminderTime = Now.AddHours(1);
+        _androidSender.WhileSending = () => alice.Client.PatchAsync<TaskItemResponse>($"{TasksPath}/{task.Id}/reminders/{reminderId}", new UpdateTaskReminderRequest { At = newReminderTime });
 
         await server.Services.GetRequiredService<ReminderDispatcher>().DispatchDueRemindersAsync(TestContext.Current.CancellationToken);
 
-        var stored = await server.FindRawAsync(server.Database.Tasks, task.Id);
-        Assert.Equal(newReminderAt.UtcDateTime, stored.ReminderAt);
-        Assert.Null(stored.ReminderSentAt);
-        Assert.Null(stored.ReminderClaimId);
+        var storedReminder = Assert.Single((await server.FindRawAsync(server.Database.Tasks, task.Id)).Reminders);
+        Assert.Equal(newReminderTime.UtcDateTime, storedReminder.At);
+        Assert.Null(storedReminder.SentAt);
+        Assert.Null(storedReminder.ClaimedAt);
+        Assert.Null(storedReminder.ClaimId);
     }
 
     private Task<ApiTestServer> StartServerAsync() => ApiTestServer.StartAsync(mongoDb, configureServices: services =>
@@ -201,5 +271,7 @@ public sealed class ReminderDispatcherTests(MongoDbContainerFixture mongoDb)
 
     private static Task<DeviceResponse> RegisterDeviceAsync(TestUser user, string platform, string? pushToken) => user.Client.PostAsync<DeviceResponse>("/api/devices", new RegisterDeviceRequest(Guid.CreateVersion7(), platform, $"{platform} device", pushToken), HttpStatusCode.Created);
 
-    private static Task<TaskItemResponse> CreateTaskAsync(TestUser user, string title, DateTimeOffset reminderAt) => user.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest(title, ReminderAt: reminderAt), HttpStatusCode.Created);
+    private static Task<TaskItemResponse> CreateTaskAsync(TestUser user, string title, DateTimeOffset reminderTime) => CreateTaskWithRemindersAsync(user, title, [reminderTime]);
+
+    private static Task<TaskItemResponse> CreateTaskWithRemindersAsync(TestUser user, string title, IReadOnlyList<DateTimeOffset> reminderTimes) => user.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest(title, Reminders: [.. reminderTimes.Select(reminderTime => new CreateTaskReminderRequest(reminderTime))]), HttpStatusCode.Created);
 }

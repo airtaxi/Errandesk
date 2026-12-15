@@ -1,4 +1,3 @@
-using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace Errandesk.Server.Data;
@@ -11,8 +10,7 @@ public sealed class ReminderIndexCreator : IMongoIndexCreator
     public async Task CreateIndexesAsync(IMongoDatabase database, CancellationToken cancellationToken)
     {
         var tasks = database.GetCollection<TaskDocument>(MongoCollectionNames.Tasks);
-        var reminderFilter = Builders<TaskDocument>.Filter.Type(task => task.ReminderAt, BsonType.DateTime);
-        await tasks.Indexes.CreateOneAsync(new CreateIndexModel<TaskDocument>(Builders<TaskDocument>.IndexKeys.Ascending(task => task.ReminderAt), new CreateIndexOptions<TaskDocument> { Name = MongoIndexNames.DueReminders, PartialFilterExpression = reminderFilter }), cancellationToken: cancellationToken);
+        await tasks.Indexes.CreateOneAsync(new CreateIndexModel<TaskDocument>(Builders<TaskDocument>.IndexKeys.Ascending("reminders.at"), new CreateIndexOptions<TaskDocument> { Name = MongoIndexNames.DueReminders }), cancellationToken: cancellationToken);
 
         var devices = database.GetCollection<DeviceDocument>(MongoCollectionNames.Devices);
         var deviceKeys = Builders<DeviceDocument>.IndexKeys;

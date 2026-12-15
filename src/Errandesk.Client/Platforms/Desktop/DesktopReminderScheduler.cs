@@ -32,7 +32,7 @@ public sealed class DesktopReminderScheduler : IReminderScheduler
     {
         var now = DateTimeOffset.UtcNow;
         _pendingReminders.Clear();
-        _pendingReminders.AddRange(reminders.Where(reminder => reminder.ReminderAt > now).OrderBy(reminder => reminder.ReminderAt));
+        _pendingReminders.AddRange(reminders.Where(reminder => reminder.At > now).OrderBy(reminder => reminder.At));
         ArmTimer();
         return Task.CompletedTask;
     }
@@ -59,7 +59,7 @@ public sealed class DesktopReminderScheduler : IReminderScheduler
         _timer.Stop();
         if (_pendingReminders.Count == 0) return;
 
-        var delay = _pendingReminders[0].ReminderAt - DateTimeOffset.UtcNow;
+        var delay = _pendingReminders[0].At - DateTimeOffset.UtcNow;
         _timer.Interval = delay < s_minimumTimerInterval ? s_minimumTimerInterval : delay > s_maximumTimerInterval ? s_maximumTimerInterval : delay;
         _timer.Start();
     }
@@ -67,7 +67,7 @@ public sealed class DesktopReminderScheduler : IReminderScheduler
     private void OnTimerTick(DispatcherQueueTimer sender, object args)
     {
         var now = DateTimeOffset.UtcNow;
-        var dueReminders = _pendingReminders.TakeWhile(reminder => reminder.ReminderAt <= now).ToList();
+        var dueReminders = _pendingReminders.TakeWhile(reminder => reminder.At <= now).ToList();
         _pendingReminders.RemoveRange(0, dueReminders.Count);
         foreach (var reminder in dueReminders)
         {

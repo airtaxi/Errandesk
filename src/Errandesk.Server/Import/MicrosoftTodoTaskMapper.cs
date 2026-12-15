@@ -18,11 +18,11 @@ public static class MicrosoftTodoTaskMapper
 
     /// <summary>
     /// A new task document with the title, plain-text body, importance, completion, due date, reminder, repeat rule and steps of <paramref name="source"/>.
-    /// The caller sets the ID, list and sort order. Reminders already due are marked as handled so the import sends no notifications, and completed tasks keep no reminder or repeat rule.
+    /// The caller sets the ID, list and sort order. Reminders already due are marked as sent so the import sends no notifications, and completed tasks keep no reminder or repeat rule.
     /// </summary>
     /// <param name="source">The To Do task.</param>
     /// <param name="checklistItems">The task's checklist items in Graph order.</param>
-    /// <param name="ownerUserId">The importing user, who also becomes the user who set the reminder.</param>
+    /// <param name="ownerUserId">The importing user, who also owns the imported reminder.</param>
     /// <param name="userTimeZone">IANA time zone of the importing user, used to find the calendar date of due dates stored as instants.</param>
     /// <param name="today">Today in the user's time zone, the first due date of a repeating task without one.</param>
     /// <param name="utcNow">The current UTC time.</param>
@@ -42,10 +42,10 @@ public static class MicrosoftTodoTaskMapper
             ExternalId = source.Id,
         };
 
-        if (!isCompleted && source.IsReminderOn == true && ToUtc(source.ReminderDateTime) is { } reminderAt && reminderAt.Year is >= InputValidation.MinimumReminderYear and <= InputValidation.MaximumReminderYear)
+        if (!isCompleted && source.IsReminderOn == true && ToUtc(source.ReminderDateTime) is { } reminderTime && reminderTime.Year is >= InputValidation.MinimumReminderYear and <= InputValidation.MaximumReminderYear)
         {
-            task.SetReminder(TruncateToMilliseconds(reminderAt), ownerUserId);
-            if (task.ReminderAt <= utcNow) task.ReminderSentAt = utcNow;
+            var reminder = task.AddReminder(Guid.CreateVersion7(), ownerUserId, TruncateToMilliseconds(reminderTime));
+            if (reminder.At <= utcNow) reminder.SentAt = utcNow;
         }
 
         if (!isCompleted && MapRecurrence(source.Recurrence?.Pattern) is { } recurrence)

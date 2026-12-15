@@ -21,11 +21,11 @@ public static class ResponseMappings
     /// <summary>Maps a list with its owner and members, taking their names from <paramref name="users"/>.</summary>
     public static TaskListResponse ToResponse(this TaskListDocument list, IReadOnlyDictionary<Guid, UserDocument> users) => new(list.Id, list.Name, list.SortOrder, list.IsDefault, ToUtcOffset(list.CreatedAt), ToUtcOffset(list.UpdatedAt), list.ChangeVersion, ToMemberResponse(list.OwnerUserId, list.CreatedAt, users), [.. list.Members.Select(member => ToMemberResponse(member.UserId, member.AddedAt, users))]);
 
-    /// <summary>Maps a task for <paramref name="userId"/> with that user's linked note summaries and My Day date, computing whether it is in My Day for the user's <paramref name="today"/>.</summary>
+    /// <summary>Maps a task for <paramref name="userId"/> with that user's linked note summaries, reminders and My Day date, computing whether it is in My Day for the user's <paramref name="today"/>.</summary>
     public static TaskItemResponse ToResponse(this TaskDocument task, Guid userId, DateOnly today, IReadOnlyList<NoteSummaryResponse> linkedNotes)
     {
         var myDayDate = task.GetMyDayDate(userId);
-        return new TaskItemResponse(task.Id, task.ListId, task.Title, task.Body, task.IsImportant, task.IsCompleted, ToUtcOffset(task.CompletedAt), task.DueDate, myDayDate, myDayDate == today, task.SortOrder, [.. task.Steps.OrderBy(step => step.SortOrder).Select(step => new TaskStepResponse(step.Id, step.Title, step.IsCompleted, step.SortOrder))], ToUtcOffset(task.CreatedAt), ToUtcOffset(task.UpdatedAt), task.ChangeVersion, linkedNotes, ToUtcOffset(task.ReminderAt), task.Recurrence?.ToResponse(), task.NextOccurrenceId, task.ReminderAt is null ? null : task.ReminderSetByUserId);
+        return new TaskItemResponse(task.Id, task.ListId, task.Title, task.Body, task.IsImportant, task.IsCompleted, ToUtcOffset(task.CompletedAt), task.DueDate, myDayDate, myDayDate == today, task.SortOrder, [.. task.Steps.OrderBy(step => step.SortOrder).Select(step => new TaskStepResponse(step.Id, step.Title, step.IsCompleted, step.SortOrder))], [.. task.Reminders.Where(reminder => reminder.UserId == userId).OrderBy(reminder => reminder.At).Select(reminder => new TaskReminderResponse(reminder.Id, ToUtcOffset(reminder.At), ToUtcOffset(reminder.SentAt)))], ToUtcOffset(task.CreatedAt), ToUtcOffset(task.UpdatedAt), task.ChangeVersion, linkedNotes, task.Recurrence?.ToResponse(), task.NextOccurrenceId);
     }
 
     public static DeviceResponse ToResponse(this DeviceDocument device) => new(device.Id, device.Platform, device.DeviceName, device.AppVersion, device.PushToken is not null, ToUtcOffset(device.LastSeenAt), ToUtcOffset(device.CreatedAt));

@@ -200,20 +200,59 @@
                     </Button>
                 </Grid>
 
-                <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+                <StackPanel Spacing="4">
+                    <ItemsControl AutomationProperties.AutomationId="RemindersItemsControl" ItemsSource="{x:Bind ViewModel.CurrentTask.Reminders, Mode=OneWay}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:TaskReminderModel">
+                                <Grid
+                                    Padding="0,2"
+                                    ColumnSpacing="4"
+                                    Opacity="{x:Bind helpers:XamlFunctions.GetReminderOpacity(IsSent), Mode=OneWay}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Button
+                                        Padding="8,6"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left"
+                                        AutomationProperties.AutomationId="ReminderRowButton"
+                                        AutomationProperties.Name="{x:Bind DisplayText, Mode=OneWay}"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Click="OnReminderRowButtonClicked">
+                                        <StackPanel Orientation="Horizontal" Spacing="12">
+                                            <FontIcon FontSize="16" Glyph="&#xEA8F;" />
+                                            <TextBlock Text="{x:Bind DisplayText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button
+                                        x:Uid="DeleteReminderButton"
+                                        Grid.Column="1"
+                                        AutomationProperties.AutomationId="DeleteReminderButton"
+                                        Click="OnDeleteReminderButtonClicked"
+                                        Style="{StaticResource IconButtonStyle}">
+                                        <ToolTipService.ToolTip>
+                                            <ToolTip x:Uid="DeleteReminderToolTip" />
+                                        </ToolTipService.ToolTip>
+                                        <FontIcon FontSize="14" Glyph="&#xE711;" />
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
                     <Button
+                        x:Name="AddReminderButton"
+                        x:Uid="AddReminderButton"
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Left"
-                        AutomationProperties.AutomationId="ReminderButton"
-                        AutomationProperties.Name="{x:Bind helpers:XamlFunctions.GetReminderButtonText(ViewModel.CurrentTask.ReminderText), Mode=OneWay}">
+                        AutomationProperties.AutomationId="AddReminderButton"
+                        Visibility="{x:Bind helpers:XamlFunctions.VisibleWhenFalse(ViewModel.CurrentTask.IsReminderLimitReached), Mode=OneWay}">
                         <StackPanel Orientation="Horizontal" Spacing="12">
                             <FontIcon FontSize="16" Glyph="&#xEA8F;" />
-                            <TextBlock Text="{x:Bind helpers:XamlFunctions.GetReminderButtonText(ViewModel.CurrentTask.ReminderText), Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Uid="AddReminderTextBlock" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <Button.Flyout>
                             <MenuFlyout Opening="OnReminderMenuFlyoutOpening" Placement="BottomEdgeAlignedLeft">
@@ -238,19 +277,7 @@
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
-                    <Button
-                        x:Uid="ClearReminderButton"
-                        Grid.Column="1"
-                        AutomationProperties.AutomationId="ClearReminderButton"
-                        Command="{x:Bind ViewModel.ClearReminderCommand, Mode=OneWay}"
-                        Style="{StaticResource IconButtonStyle}"
-                        Visibility="{x:Bind ViewModel.CurrentTask.HasReminder, Mode=OneWay}">
-                        <ToolTipService.ToolTip>
-                            <ToolTip x:Uid="ClearReminderToolTip" />
-                        </ToolTipService.ToolTip>
-                        <FontIcon FontSize="14" Glyph="&#xE711;" />
-                    </Button>
-                </Grid>
+                </StackPanel>
 
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>

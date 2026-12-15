@@ -5,12 +5,13 @@ using MongoDB.Driver;
 namespace Errandesk.Server.Services;
 
 /// <summary>
-/// Creates, queries, changes and deletes tasks and the steps inside them. A user sees the tasks of the lists they own or are a member of; My Day is personal to each user.
+/// Creates, queries, changes and deletes tasks and the steps and reminders inside them. A user sees the tasks of the lists they own or are a member of; My Day and reminders are personal to each user.
 /// </summary>
 public sealed class TaskService(ErrandeskDatabase database, TaskListService taskListService, TaskListAccess taskListAccess, UserService userService, NoteService noteService, DocumentUpdater documentUpdater)
 {
     private const string ResourceName = "task";
     private const string StepResourceName = "step";
+    private const string ReminderResourceName = "reminder";
 
     /// <summary>
     /// Tasks of a view: <see cref="TaskViews.MyDay"/>, <see cref="TaskViews.Important"/>, <see cref="TaskViews.Planned"/>, a list ID, or every task when <paramref name="view"/> is empty.
@@ -83,7 +84,7 @@ public sealed class TaskService(ErrandeskDatabase database, TaskListService task
         var body = InputValidation.OptionalText(request.Body, "body", InputValidation.MaximumTaskBodyLength);
         var taskId = InputValidation.ClientId(request.Id);
         var steps = CreateSteps(request.Steps ?? []);
-        var reminderAt = request.ReminderAt is { } requestedReminderAt ? InputValidation.ReminderTime(requestedReminderAt) : (DateTime?)null;
+        var reminders = CreateReminders(userId, request.Reminders ?? []);
         var recurrence = request.Recurrence is { } requestedRecurrence ? TaskRecurrenceRules.Normalize(requestedRecurrence) : null;
         var list = request.ListId is { } listId ? await taskListService.GetVisibleAsync(userId, listId, cancellationToken) : await taskListService.EnsureDefaultListAsync(userId, cancellationToken);
         var sortOrder = request.SortOrder is { } requestedSortOrder ? InputValidation.SortOrder(requestedSortOrder) : await GetTopSortOrderAsync(list.Id, cancellationToken);
@@ -103,10 +104,10 @@ public sealed class TaskService(ErrandeskDatabase database, TaskListService task
             DueDate = dueDate,
             SortOrder = sortOrder,
             Steps = steps,
+            Reminders = reminders,
             Recurrence = recurrence is not null && dueDate is { } recurrenceDueDate ? TaskRecurrenceRules.ToDocument(recurrence, recurrenceDueDate) : null,
         };
         task.SetMyDayDate(userId, request.IsInMyDay ? today : null);
-        task.SetReminder(reminderAt, userId);
         var result = await documentUpdater.InsertIdempotentAsync(database.Tasks, task, list.OwnerUserId, ResourceName, cancellationToken);
         if (!result.IsCreated && !await taskListAccess.CanAccessListAsync(userId, result.Resource.ListId, cancellationToken)) throw new ResourceConflictException("Another task already uses this ID.");
         return new CreateResult<TaskItemResponse>(await ToResponseAsync(userId, result.Resource, today, cancellationToken), result.IsCreated);
@@ -117,7 +118,6 @@ public sealed class TaskService(ErrandeskDatabase database, TaskListService task
         var title = request.Title.IsSpecified ? InputValidation.RequireText(request.Title.Value, "title", InputValidation.MaximumTaskTitleLength) : null;
         var body = request.Body.IsSpecified ? InputValidation.OptionalText(request.Body.Value, "body", InputValidation.MaximumTaskBodyLength) : null;
         var sortOrder = request.SortOrder.IsSpecified ? InputValidation.SortOrder(request.SortOrder.Value) : (double?)null;
-        var reminderAt = request.ReminderAt.IsSpecified && request.ReminderAt.Value is { } requestedReminderAt ? InputValidation.ReminderTime(requestedReminderAt) : (DateTime?)null;
         var recurrence = request.Recurrence.IsSpecified && request.Recurrence.Value is { } requestedRecurrence ? TaskRecurrenceRules.Normalize(requestedRecurrence) : null;
         var targetList = request.ListId.IsSpecified ? await taskListService.GetVisibleAsync(userId, request.ListId.Value, cancellationToken) : null;
         Guid? previousListId = null;
@@ -140,7 +140,6 @@ public sealed class TaskService(ErrandeskDatabase database, TaskListService task
             if (request.IsImportant.IsSpecified) current.IsImportant = request.IsImportant.Value;
             if (request.DueDate.IsSpecified) SetDueDate(current, request.DueDate.Value);
             if (request.Recurrence.IsSpecified) SetRecurrence(current, recurrence, today);
-            if (request.ReminderAt.IsSpecified) current.SetReminder(reminderAt, userId);
             if (request.IsInMyDay.IsSpecified) current.SetMyDayDate(userId, request.IsInMyDay.Value ? today : null);
             if (sortOrder is { } newSortOrder) current.SortOrder = newSortOrder;
             if (request.IsCompleted.IsSpecified) SetCompletion(current, request.IsCompleted.Value, utcNow, nextOccurrenceId);
@@ -151,7 +150,8 @@ public sealed class TaskService(ErrandeskDatabase database, TaskListService task
     }
 
     /// <summary>
-    /// Creates the next occurrence of a completed repeating task under the ID stored on the task: the next due date, the reminder moved by the same number of days, open steps and no My Day.
+    /// Creates the next occurrence of a completed repeating task under the ID stored on the task: the next due date, the steps and reminders moved by the same number of days, and no My Day.
+    /// Each reminder moves by the same number of days on the wall clock of its own user's time zone and keeps that user.
     /// Does nothing when the occurrence exists or was deleted.
     /// </summary>
     private async Task EnsureNextOccurrenceAsync(Guid userId, TaskDocument task, CancellationToken cancellationToken)
@@ -171,11 +171,16 @@ public sealed class TaskService(ErrandeskDatabase database, TaskListService task
             Steps = [.. task.Steps.Select(step => new TaskStepDocument { Id = Guid.CreateVersion7(), Title = step.Title, SortOrder = step.SortOrder })],
             Recurrence = task.Recurrence.Copy(),
         };
-        if (task.ReminderAt is { } reminderAt)
+        Dictionary<Guid, string> timeZones = [];
+        foreach (var reminder in task.Reminders)
         {
-            var reminderUserId = task.ReminderSetByUserId ?? userId;
-            var reminderUser = await userService.GetAsync(reminderUserId, cancellationToken);
-            nextOccurrence.SetReminder(UserTimeZones.AddLocalDays(reminderAt, nextDueDate.DayNumber - dueDate.DayNumber, reminderUser.TimeZone), reminderUserId);
+            if (!timeZones.TryGetValue(reminder.UserId, out var timeZone))
+            {
+                timeZone = (await userService.GetAsync(reminder.UserId, cancellationToken)).TimeZone;
+                timeZones[reminder.UserId] = timeZone;
+            }
+
+            nextOccurrence.AddReminder(Guid.CreateVersion7(), reminder.UserId, UserTimeZones.AddLocalDays(reminder.At, nextDueDate.DayNumber - dueDate.DayNumber, timeZone));
         }
 
         try { await documentUpdater.InsertIdempotentAsync(database.Tasks, nextOccurrence, task.OwnerUserId, ResourceName, cancellationToken); }
@@ -233,6 +238,55 @@ public sealed class TaskService(ErrandeskDatabase database, TaskListService task
         return await ToResponseAsync(userId, task, today, cancellationToken);
     }
 
+    /// <summary>
+    /// Adds a reminder for <paramref name="userId"/> at the given time, or returns the task unchanged when the reminder ID already exists or the user already has a reminder in the same minute.
+    /// </summary>
+    public async Task<TaskItemResponse> AddReminderAsync(Guid userId, Guid taskId, CreateTaskReminderRequest request, CancellationToken cancellationToken)
+    {
+        var reminderTime = InputValidation.ReminderTime(request.At);
+        var reminderId = InputValidation.ClientId(request.Id);
+        var today = await userService.GetTodayAsync(userId, cancellationToken);
+
+        var existingTask = await GetVisibleAsync(userId, taskId, cancellationToken);
+        if (existingTask.Reminders.Any(reminder => reminder.Id == reminderId)) return await ToResponseAsync(userId, existingTask, today, cancellationToken);
+        if (existingTask.Reminders.Any(reminder => reminder.UserId == userId && IsSameMinute(reminder.At, reminderTime))) return await ToResponseAsync(userId, existingTask, today, cancellationToken);
+
+        var task = await UpdateTaskAsync(userId, taskId, null, today, current =>
+        {
+            if (current.Reminders.Any(reminder => reminder.Id == reminderId)) return;
+            if (current.Reminders.Any(reminder => reminder.UserId == userId && IsSameMinute(reminder.At, reminderTime))) return;
+            if (current.Reminders.Count(reminder => reminder.UserId == userId) >= InputValidation.MaximumRemindersPerTask) throw new RequestValidationException($"A task can have at most {InputValidation.MaximumRemindersPerTask} reminders per user.");
+            current.AddReminder(reminderId, userId, reminderTime);
+        }, cancellationToken);
+        return await ToResponseAsync(userId, task, today, cancellationToken);
+    }
+
+    /// <summary>Changes the time of one of the user's reminders and makes it due again; another user's reminder is not found.</summary>
+    public async Task<TaskItemResponse> UpdateReminderAsync(Guid userId, Guid taskId, Guid reminderId, UpdateTaskReminderRequest request, CancellationToken cancellationToken)
+    {
+        var reminderTime = request.At.IsSpecified ? InputValidation.ReminderTime(request.At.Value) : (DateTime?)null;
+        var today = await userService.GetTodayAsync(userId, cancellationToken);
+
+        var task = await UpdateTaskAsync(userId, taskId, request.ExpectedChangeVersion, today, current =>
+        {
+            var reminder = current.FindReminder(reminderId, userId) ?? throw new ResourceNotFoundException(ReminderResourceName);
+            if (reminderTime is { } newReminderTime) current.UpdateReminder(reminder, newReminderTime);
+        }, cancellationToken);
+        return await ToResponseAsync(userId, task, today, cancellationToken);
+    }
+
+    /// <summary>Removes one of the user's reminders; another user's reminder is not found.</summary>
+    public async Task<TaskItemResponse> RemoveReminderAsync(Guid userId, Guid taskId, Guid reminderId, CancellationToken cancellationToken)
+    {
+        var today = await userService.GetTodayAsync(userId, cancellationToken);
+        var task = await UpdateTaskAsync(userId, taskId, null, today, current =>
+        {
+            var reminder = current.FindReminder(reminderId, userId) ?? throw new ResourceNotFoundException(ReminderResourceName);
+            current.RemoveReminder(reminder);
+        }, cancellationToken);
+        return await ToResponseAsync(userId, task, today, cancellationToken);
+    }
+
     private async Task<TaskItemResponse> ToResponseAsync(Guid userId, TaskDocument task, DateOnly today, CancellationToken cancellationToken)
     {
         var linkedNotes = await noteService.GetLinkedNoteSummariesAsync(userId, [task.Id], cancellationToken);
@@ -283,6 +337,24 @@ public sealed class TaskService(ErrandeskDatabase database, TaskListService task
     }
 
     private static double GetNextStepSortOrder(List<TaskStepDocument> steps) => steps.Count == 0 ? 0 : Math.Floor(steps.Max(step => step.SortOrder)) + 1;
+
+    private static List<TaskReminderDocument> CreateReminders(Guid userId, IReadOnlyList<CreateTaskReminderRequest> reminderRequests)
+    {
+        List<TaskReminderDocument> reminders = [];
+        foreach (var reminderRequest in reminderRequests)
+        {
+            var reminderId = InputValidation.ClientId(reminderRequest.Id);
+            if (reminders.Any(reminder => reminder.Id == reminderId)) throw new RequestValidationException("Reminder IDs must be unique within a task.");
+
+            var reminderTime = InputValidation.ReminderTime(reminderRequest.At);
+            if (reminders.Any(reminder => IsSameMinute(reminder.At, reminderTime))) continue;
+            if (reminders.Count >= InputValidation.MaximumRemindersPerTask) throw new RequestValidationException($"A task can have at most {InputValidation.MaximumRemindersPerTask} reminders per user.");
+            reminders.Add(new TaskReminderDocument { Id = reminderId, UserId = userId, At = reminderTime });
+        }
+        return reminders;
+    }
+
+    private static bool IsSameMinute(DateTime first, DateTime second) => first.Ticks / TimeSpan.TicksPerMinute == second.Ticks / TimeSpan.TicksPerMinute;
 
     /// <summary>Completes or reopens the task. Completing a repeating task for the first time reserves <paramref name="nextOccurrenceId"/> for its next occurrence.</summary>
     private static void SetCompletion(TaskDocument task, bool isCompleted, DateTime utcNow, Guid nextOccurrenceId)

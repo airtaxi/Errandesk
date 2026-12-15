@@ -34,10 +34,6 @@ public sealed record UpdateTaskRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<double> SortOrder { get; init; }
 
-    /// <summary>Sets the reminder time, or removes the reminder with <see langword="null"/>. A new time is reminded again even if an earlier reminder was sent.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<DateTimeOffset?> ReminderAt { get; init; }
-
     /// <summary>Sets the repeat rule, or stops repeating with <see langword="null"/>. Without a due date, the due date becomes today in the user's time zone, or the first chosen day of a weekly rule from today on. Removing the due date also stops repeating.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<TaskRecurrence?> Recurrence { get; init; }

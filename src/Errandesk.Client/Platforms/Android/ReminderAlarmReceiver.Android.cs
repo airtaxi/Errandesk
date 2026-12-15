@@ -13,6 +13,6 @@ public sealed class ReminderAlarmReceiver : BroadcastReceiver
         if (context is null || intent is null || !ReminderAlarms.TryReadReminder(intent, out var reminder)) return;
 
         ReminderNotifications.Post(context, reminder);
-        new ReminderAlarmStore(context).Remove(reminder.TaskId);
+        new ReminderAlarmStore(context).Remove(reminder.ReminderId);
     }
 }

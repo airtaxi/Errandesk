@@ -34,7 +34,8 @@ public static class AssistantTextHelper
         ["delete_task"] = "AssistantToolDeleteTaskText",
         ["delete_task_list"] = "AssistantToolDeleteTaskListText",
         ["delete_note"] = "AssistantToolDeleteNoteText",
-        ["set_reminder"] = "AssistantToolSetReminderText",
+        ["add_reminder"] = "AssistantToolAddReminderText",
+        ["remove_reminder"] = "AssistantToolRemoveReminderText",
         ["set_recurrence"] = "AssistantToolSetRecurrenceText",
     };
 

@@ -40,9 +40,10 @@ public sealed class SharedListToolTests(MongoDbContainerFixture mongoDb)
         var created = Assert.IsType<TaskItemResponse>(await toolset.CreateTaskAsync("Buy bread", listId: list.Id, addToMyDay: true, cancellationToken: cancellationToken));
         Assert.True(created.IsInMyDay);
         Assert.False((await alice.Client.GetAsync<TaskItemResponse>($"{TasksPath}/{created.Id}")).IsInMyDay);
-        var reminder = Assert.IsType<AgentReminderResult>(await toolset.SetReminderAsync(milk.Id, "2031-03-11T09:00", cancellationToken: cancellationToken));
+        var reminder = Assert.IsType<AgentReminderResult>(await toolset.AddReminderAsync(milk.Id, "2031-03-11T09:00", cancellationToken: cancellationToken));
         Assert.Equal(milk.Id, reminder.TaskId);
-        Assert.Equal(bob.Id, (await alice.Client.GetAsync<TaskItemResponse>($"{TasksPath}/{milk.Id}")).ReminderSetByUserId);
+        Assert.Equal(reminder.ReminderId, Assert.Single((await bob.Client.GetAsync<TaskItemResponse>($"{TasksPath}/{milk.Id}")).Reminders).Id);
+        Assert.Empty((await alice.Client.GetAsync<TaskItemResponse>($"{TasksPath}/{milk.Id}")).Reminders);
         var myDay = Assert.IsAssignableFrom<IReadOnlyList<TaskItemResponse>>(await toolset.GetMyDayAsync(cancellationToken));
         Assert.Equal(created.Id, Assert.Single(myDay).Id);
 

@@ -12,9 +12,9 @@ Errandesk is a self-hosted task manager and note-taking application with a serve
 
 ## AI Assistant
 
-When an OpenAI-compatible Chat Completions endpoint is configured on the server, Errandesk provides a docked assistant that streams responses over Server-Sent Events (SSE) and interacts with your workspace through 26 tools for reading and updating tasks, lists, and notes, as well as reading web pages.
+When an OpenAI-compatible Chat Completions endpoint is configured on the server, Errandesk provides a docked assistant that streams responses over Server-Sent Events (SSE) and interacts with your workspace through 27 tools for reading and updating tasks, lists, and notes, as well as reading web pages.
 
-- **Tool activity and Undo**: Every tool call appears inline in the conversation. Write operations (such as creating a task or setting a reminder) include an **Undo** button so recorded changes can be reverted directly from the chat.
+- **Tool activity and Undo**: Every tool call appears inline in the conversation. Write operations (such as creating a task or adding or removing a reminder) include an **Undo** button so recorded changes can be reverted directly from the chat.
 - **Approval for destructive actions**: Tools that delete a task, list, or note (`delete_task`, `delete_task_list`, `delete_note`) pause execution and present an approval card with **Approve** and **Deny** buttons before anything is removed. Renaming or deleting a single step (`update_step`, `delete_step`) runs without an approval card and can be reverted with **Undo**.
 - **Image attachments**: Attach up to 10 images per message using the attach button, pasting, or dragging files onto the conversation (pasting and dragging are supported on Windows and desktop). The client rotates each image upright, scales it to at most 2048 pixels on the longer side, and converts it to JPEG before upload. The server accepts JPEG, PNG, GIF, and WebP files up to 5 MB. Images are kept with the conversation and deleted with it, and the 20 most recent images from earlier messages are sent to the model again in later turns. The configured model must support image input.
 - **Reading web pages**: When a message includes a URL or asks about a web page, the assistant reads it with `read_url` without an approval card (`read_url` is not exposed over `/mcp`).
@@ -33,7 +33,7 @@ When an OpenAI-compatible Chat Completions endpoint is configured on the server,
 
 ### Tasks and Smart Views
 
-Organize tasks in custom lists and the default **Tasks** list, with **My Day**, **Important**, and **Planned** smart views. Each task opens in a detail pane with checklist steps and progress, **My Day** toggle, due dates, reminders, recurring schedules (daily, weekdays, weekly, monthly, yearly, or custom intervals and weekdays), and plain-text notes.
+Organize tasks in custom lists and the default **Tasks** list, with **My Day**, **Important**, and **Planned** smart views. Each task opens in a detail pane with checklist steps and progress, **My Day** toggle, due dates, reminders (up to 10 per task, each at an absolute local date and time, with fired reminders kept in the list), recurring schedules (daily, weekdays, weekly, monthly, yearly, or custom intervals and weekdays), and plain-text notes.
 
 ![Errandesk My Day view with a selected task and its detail pane showing steps, due date, reminder, repeat schedule, and note](docs/screenshots/en/myday.png)
 
@@ -58,9 +58,9 @@ When AI is configured, users can enable a daily morning briefing at a chosen loc
 ### Sync, Sharing, and Integrations
 
 - **Offline sync**: Clients store lists, tasks, and notes locally in SQLite and queue writes in an outbox with `Idempotency-Key` headers. Edits merge with per-field last-writer-wins semantics (deletions win over edits), and live updates arrive over `/api/events` (SSE) and `/api/changes`.
-- **List sharing**: Share custom lists with other users on the same server by exact user name. Owners and members can read and edit shared tasks; **My Day** stays personal per user, reminders notify only the user who set them, and notes remain private.
+- **List sharing**: Share custom lists with other users on the same server by exact user name. Owners and members can read and edit shared tasks; **My Day** and reminders stay personal per user: each user sees and is notified only about the reminders they set, and notes remain private.
 - **Microsoft To Do import**: Import lists, tasks, and checklist items from Microsoft To Do using an OAuth 2.0 device authorization flow and Microsoft Graph. Previously imported items are tracked by external ID and skipped on subsequent runs.
-- **MCP endpoint**: Connect external Model Context Protocol (MCP) clients to `/mcp` over stateless Streamable HTTP using personal access tokens (`edk_...`), exposing 25 assistant tools (all except `read_url`) with read-only and destructive annotations.
+- **MCP endpoint**: Connect external Model Context Protocol (MCP) clients to `/mcp` over stateless Streamable HTTP using personal access tokens (`edk_...`), exposing 26 assistant tools (all except `read_url`) with read-only and destructive annotations.
 
 ## Architecture
 

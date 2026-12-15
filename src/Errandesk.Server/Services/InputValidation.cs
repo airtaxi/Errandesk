@@ -18,6 +18,7 @@ public static partial class InputValidation
     public const int MaximumStepTitleLength = 500;
     public const int MaximumTaskBodyLength = 100_000;
     public const int MaximumStepCount = 200;
+    public const int MaximumRemindersPerTask = 10;
     public const int MaximumNoteTitleLength = 500;
     public const int MaximumNoteContentLength = 1_000_000;
     public const int MaximumTagLength = 50;

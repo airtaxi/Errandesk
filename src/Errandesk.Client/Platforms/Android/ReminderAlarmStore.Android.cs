@@ -31,9 +31,9 @@ public sealed class ReminderAlarmStore(Context context)
         editor.Apply();
     }
 
-    public void Remove(Guid taskId)
+    public void Remove(Guid reminderId)
     {
         var reminders = Read();
-        if (reminders.RemoveAll(reminder => reminder.TaskId == taskId) > 0) Write(reminders);
+        if (reminders.RemoveAll(reminder => reminder.ReminderId == reminderId) > 0) Write(reminders);
     }
 }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Windows.UI.Text;
 
 namespace Errandesk.Client.Helpers;
@@ -20,14 +19,14 @@ public static class XamlFunctions
     /// </summary>
     public static double GetCompletedOpacity(bool isCompleted) => isCompleted ? 0.6 : 1;
 
+    /// <summary>
+    /// Dims reminders that were already sent.
+    /// </summary>
+    public static double GetReminderOpacity(bool isSent) => isSent ? 0.6 : 1;
+
     public static string GetMyDayButtonText(bool isInMyDay) => LocalizedStrings.Get(isInMyDay ? "RemoveFromMyDayText" : "AddToMyDayText");
 
     public static string GetImportanceButtonText(bool isImportant) => LocalizedStrings.Get(isImportant ? "RemoveImportanceText" : "MarkImportantText");
-
-    /// <summary>
-    /// The text of the reminder button: "Remind me", or the reminder time when one is set.
-    /// </summary>
-    public static string GetReminderButtonText(string reminderText) => string.IsNullOrEmpty(reminderText) ? LocalizedStrings.Get("RemindMeText") : string.Format(CultureInfo.CurrentCulture, LocalizedStrings.Get("RemindAtFormat"), reminderText);
 
     /// <summary>
     /// The text of the repeat button: "Repeat", or the repeat rule when one is set.

@@ -9,7 +9,7 @@ using Errandesk.Contracts;
 namespace Errandesk.Client.ViewModels;
 
 /// <summary>
-/// The detail pane of the selected task: title, completion, importance, steps, My Day, due date, note, linked notes and deletion.
+/// The detail pane of the selected task: title, completion, importance, steps, My Day, due date, reminders, note, linked notes and deletion.
 /// </summary>
 public sealed partial class TaskDetailViewModel(SyncManager syncManager, DialogService dialogService, NoteNavigationManager noteNavigationManager) : ObservableObject
 {
@@ -20,6 +20,7 @@ public sealed partial class TaskDetailViewModel(SyncManager syncManager, DialogS
     private readonly DialogService _dialogService = dialogService;
     private readonly NoteNavigationManager _noteNavigationManager = noteNavigationManager;
     private CancellationTokenSource? _noteSearchCancellation;
+    private TaskReminderModel? _editingReminder;
 
     /// <summary>
     /// Raised after a change to the task was stored on this device.
@@ -95,9 +96,39 @@ public sealed partial class TaskDetailViewModel(SyncManager syncManager, DialogS
     }
 
     /// <summary>
-    /// The time the custom reminder dialog starts from: the current reminder, or a suggestion based on the due date.
+    /// Sets the reminder menu to add a new reminder.
     /// </summary>
-    public DateTimeOffset GetCustomReminderStart() => CurrentTask?.ReminderAt?.ToLocalTime() ?? ReminderTimeHelper.GetCustomDefault(CurrentTask?.DueDate, DateTimeOffset.Now);
+    public void BeginAddReminder() => _editingReminder = null;
+
+    /// <summary>
+    /// Sets the reminder menu to change the time of <paramref name="reminder"/>.
+    /// </summary>
+    public void BeginEditReminder(TaskReminderModel reminder) => _editingReminder = reminder;
+
+    /// <summary>
+    /// The time the custom reminder dialog starts from: the edited reminder, or a suggestion based on the due date when adding.
+    /// </summary>
+    public DateTimeOffset GetCustomReminderStart() => _editingReminder?.At.ToLocalTime() ?? ReminderTimeHelper.GetCustomDefault(CurrentTask?.DueDate, DateTimeOffset.Now);
+
+    /// <summary>
+    /// Adds a reminder at <paramref name="reminderTime"/>.
+    /// </summary>
+    public Task AddReminderAsync(DateTimeOffset reminderTime) => CurrentTask is null ? Task.CompletedTask : RunAsync(task => _syncManager.Data.AddReminder(task.Id, reminderTime.ToUniversalTime()));
+
+    /// <summary>
+    /// Changes the time of <paramref name="reminder"/>, which makes it due again.
+    /// </summary>
+    public Task UpdateReminderAsync(TaskReminderModel reminder, DateTimeOffset reminderTime) => CurrentTask is null ? Task.CompletedTask : RunAsync(task => _syncManager.Data.UpdateReminder(task.Id, reminder.Id, new UpdateTaskReminderRequest { At = reminderTime.ToUniversalTime() }));
+
+    /// <summary>
+    /// Removes <paramref name="reminder"/>.
+    /// </summary>
+    public Task RemoveReminderAsync(TaskReminderModel reminder) => CurrentTask is null ? Task.CompletedTask : RunAsync(task => _syncManager.Data.DeleteReminder(task.Id, reminder.Id));
+
+    /// <summary>
+    /// Applies the chosen time of the custom reminder dialog to the edited reminder, or adds a reminder when adding.
+    /// </summary>
+    public Task ApplyCustomReminderAsync(DateTimeOffset reminderTime) => ApplyReminderTimeAsync(reminderTime);
 
     /// <summary>
     /// The rule the custom repeat dialog starts from: the current rule, or weekly on the weekday of the due date or today.
@@ -105,26 +136,25 @@ public sealed partial class TaskDetailViewModel(SyncManager syncManager, DialogS
     public TaskRecurrence GetCustomRecurrenceStart() => CurrentTask?.Recurrence ?? CreateWeeklyRecurrence();
 
     /// <summary>
-    /// Sets the reminder time, or removes the reminder with <see langword="null"/>.
-    /// </summary>
-    public Task SetReminderAsync(DateTimeOffset? reminderAt) => CurrentTask is null ? Task.CompletedTask : UpdateTaskAsync(new UpdateTaskRequest { ReminderAt = reminderAt?.ToUniversalTime() });
-
-    /// <summary>
     /// Sets the repeat rule, or stops repeating with <see langword="null"/>. The server gives a task without a due date one.
     /// </summary>
     public Task SetRecurrenceAsync(TaskRecurrence? recurrence) => CurrentTask is null ? Task.CompletedTask : UpdateTaskAsync(new UpdateTaskRequest { Recurrence = recurrence });
 
     [RelayCommand]
-    private Task SetLaterTodayReminderAsync() => LaterTodayReminder is { } laterToday ? SetReminderAsync(laterToday) : Task.CompletedTask;
+    private Task SetLaterTodayReminderAsync() => LaterTodayReminder is { } laterToday ? ApplyReminderTimeAsync(laterToday) : Task.CompletedTask;
 
     [RelayCommand]
-    private Task SetTomorrowReminderAsync() => SetReminderAsync(TomorrowReminder);
+    private Task SetTomorrowReminderAsync() => ApplyReminderTimeAsync(TomorrowReminder);
 
     [RelayCommand]
-    private Task SetNextWeekReminderAsync() => SetReminderAsync(NextWeekReminder);
+    private Task SetNextWeekReminderAsync() => ApplyReminderTimeAsync(NextWeekReminder);
 
-    [RelayCommand]
-    private Task ClearReminderAsync() => SetReminderAsync(null);
+    private Task ApplyReminderTimeAsync(DateTimeOffset reminderTime)
+    {
+        var editingReminder = _editingReminder;
+        _editingReminder = null;
+        return editingReminder is { } reminder ? UpdateReminderAsync(reminder, reminderTime) : AddReminderAsync(reminderTime);
+    }
 
     [RelayCommand]
     private Task SetDailyRecurrenceAsync() => SetRecurrenceAsync(new TaskRecurrence(RecurrenceFrequency.Daily));
@@ -150,6 +180,7 @@ public sealed partial class TaskDetailViewModel(SyncManager syncManager, DialogS
 
     partial void OnCurrentTaskChanged(TaskItemModel? value)
     {
+        _editingReminder = null;
         DueDateValue = DateDisplayHelper.ToDateTimeOffset(value?.DueDate);
         CreatedText = value is null ? string.Empty : string.Format(CultureInfo.CurrentCulture, LocalizedStrings.Get("CreatedOnFormat"), DateDisplayHelper.FormatLongDate(value.CreatedAt));
         NewStepTitle = string.Empty;

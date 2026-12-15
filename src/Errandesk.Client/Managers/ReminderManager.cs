@@ -9,8 +9,7 @@ namespace Errandesk.Client.Managers;
 /// <summary>
 /// Registers this device with the server and keeps the reminders of the signed-in user scheduled on it.
 /// When the server delivers reminders by push, the device only registers its push token; otherwise the platform scheduler
-/// shows the reminders, reconciled with the tasks stored on this device at startup and after every change to them.
-/// In shared lists only the reminders the signed-in user set are shown.
+/// shows the unsent future reminders of the signed-in user, reconciled with the tasks stored on this device at startup and after every change to them.
 /// </summary>
 /// <remarks>Call every member on the UI thread.</remarks>
 public sealed class ReminderManager(IReminderScheduler reminderScheduler, AuthenticatedApiClient apiClient, ErrandeskApiClient anonymousApiClient, SessionManager sessionManager, ApplicationSettingsService settingsService, SyncManager syncManager, AssistantNavigationManager assistantNavigationManager)
@@ -135,31 +134,53 @@ public sealed class ReminderManager(IReminderScheduler reminderScheduler, Authen
         }
 
         var hasChanged = false;
-        foreach (var tombstone in changes.DeletedTasks) hasChanged |= _reminders.Remove(tombstone.Id);
+        foreach (var tombstone in changes.DeletedTasks) hasChanged |= RemoveTaskReminders(tombstone.Id);
         foreach (var task in changes.Tasks) hasChanged |= ApplyTask(task);
         if (hasChanged) await ScheduleAsync();
     }
 
     /// <summary>
-    /// Records the reminder of <paramref name="task"/>, or forgets it when the task has none, is completed, or the reminder belongs to another user of a shared list.
-    /// A reminder without a recorded user was set on this device and is not acknowledged by the server yet.
+    /// Records the unsent reminders of <paramref name="task"/>, or forgets them when the task is completed.
     /// </summary>
     /// <returns><see langword="true"/> when the recorded reminders changed.</returns>
     private bool ApplyTask(TaskItemResponse task)
     {
-        var isSetByAnotherUser = task.ReminderSetByUserId is { } reminderUserId && reminderUserId != sessionManager.CurrentUser?.Id;
-        if (task.IsCompleted || task.ReminderAt is not { } reminderAt || isSetByAnotherUser) return _reminders.Remove(task.Id);
+        if (task.IsCompleted) return RemoveTaskReminders(task.Id);
 
-        var reminder = new ReminderNotification(task.Id, task.ListId, task.Title, LocalizedStrings.Get("ReminderNotificationText"), reminderAt);
-        if (_reminders.TryGetValue(task.Id, out var existingReminder) && existingReminder == reminder) return false;
-        _reminders[task.Id] = reminder;
-        return true;
+        Dictionary<Guid, ReminderNotification> nextReminders = [];
+        foreach (var reminder in task.Reminders.Where(reminder => reminder.SentAt is null)) nextReminders[reminder.Id] = new ReminderNotification(task.Id, task.ListId, reminder.Id, task.Title, LocalizedStrings.Get("ReminderNotificationText"), reminder.At);
+
+        var hasChanged = false;
+        foreach (var existingReminder in _reminders.Values.Where(reminder => reminder.TaskId == task.Id).ToList())
+        {
+            if (!nextReminders.TryGetValue(existingReminder.ReminderId, out var nextReminder) || existingReminder != nextReminder)
+            {
+                _reminders.Remove(existingReminder.ReminderId);
+                hasChanged = true;
+            }
+        }
+
+        foreach (var reminder in nextReminders.Values)
+        {
+            if (_reminders.TryGetValue(reminder.ReminderId, out var existingReminder) && existingReminder == reminder) continue;
+            _reminders[reminder.ReminderId] = reminder;
+            hasChanged = true;
+        }
+
+        return hasChanged;
+    }
+
+    private bool RemoveTaskReminders(Guid taskId)
+    {
+        List<Guid> reminderIds = [.. _reminders.Values.Where(reminder => reminder.TaskId == taskId).Select(reminder => reminder.ReminderId)];
+        foreach (var reminderId in reminderIds) _reminders.Remove(reminderId);
+        return reminderIds.Count > 0;
     }
 
     private async Task ScheduleAsync()
     {
         var now = DateTimeOffset.UtcNow;
-        List<ReminderNotification> reminders = _usesPush ? [] : [.. _reminders.Values.Where(reminder => reminder.ReminderAt > now).OrderBy(reminder => reminder.ReminderAt)];
+        List<ReminderNotification> reminders = _usesPush ? [] : [.. _reminders.Values.Where(reminder => reminder.At > now).OrderBy(reminder => reminder.At)];
         await _scheduleGate.WaitAsync();
         try { await reminderScheduler.ScheduleAsync(reminders, CancellationToken.None); }
         finally { _scheduleGate.Release(); }

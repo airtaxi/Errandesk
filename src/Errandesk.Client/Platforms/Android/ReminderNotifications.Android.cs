@@ -20,6 +20,9 @@ public static class ReminderNotifications
     /// <summary>The intent extra that carries the list ID, as in pushed reminders.</summary>
     public const string ListIdExtra = "listId";
 
+    /// <summary>The intent extra that carries the reminder ID, as in pushed reminders.</summary>
+    public const string ReminderIdExtra = "reminderId";
+
     private const string DefaultChannelName = "Reminders";
 
     /// <summary>

@@ -54,10 +54,10 @@ public sealed class AndroidReminderScheduler : IReminderScheduler
         var context = global::Android.App.Application.Context;
         var store = new ReminderAlarmStore(context);
         var now = DateTimeOffset.UtcNow;
-        List<ReminderNotification> nextReminders = [.. reminders.Where(reminder => reminder.ReminderAt > now).OrderBy(reminder => reminder.ReminderAt).Take(MaximumScheduledCount)];
-        var nextTaskIds = nextReminders.Select(reminder => reminder.TaskId).ToHashSet();
+        List<ReminderNotification> nextReminders = [.. reminders.Where(reminder => reminder.At > now).OrderBy(reminder => reminder.At).Take(MaximumScheduledCount)];
+        var nextReminderIds = nextReminders.Select(reminder => reminder.ReminderId).ToHashSet();
 
-        foreach (var previousReminder in store.Read().Where(reminder => !nextTaskIds.Contains(reminder.TaskId))) ReminderAlarms.Cancel(context, previousReminder.TaskId);
+        foreach (var previousReminder in store.Read().Where(reminder => !nextReminderIds.Contains(reminder.ReminderId))) ReminderAlarms.Cancel(context, previousReminder.ReminderId);
         foreach (var reminder in nextReminders) ReminderAlarms.Set(context, reminder);
         store.Write(nextReminders);
         return Task.CompletedTask;
@@ -67,7 +67,7 @@ public sealed class AndroidReminderScheduler : IReminderScheduler
     {
         var context = global::Android.App.Application.Context;
         var store = new ReminderAlarmStore(context);
-        foreach (var reminder in store.Read()) ReminderAlarms.Cancel(context, reminder.TaskId);
+        foreach (var reminder in store.Read()) ReminderAlarms.Cancel(context, reminder.ReminderId);
         store.Write([]);
         NotificationManagerCompat.From(context)?.CancelAll();
         return Task.CompletedTask;

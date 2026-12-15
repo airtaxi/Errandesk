@@ -8,7 +8,7 @@ namespace Errandesk.Server.Mcp;
 
 public static class McpServiceCollectionExtensions
 {
-    private const string ServerInstructions = "These tools read and change the tasks and notes of the Errandesk account that owns the access token. Call get_current_time to learn the user's local date and time before working with dates. Dates are yyyy-MM-dd; reminder times are local yyyy-MM-ddTHH:mm in the user's time zone. Search before acting and use only IDs returned by the tools. Tools marked as destructive delete data: ask the user before calling them.";
+    private const string ServerInstructions = "These tools read and change the tasks and notes of the Errandesk account that owns the access token. Call get_current_time to learn the user's local date and time before working with dates. Dates are yyyy-MM-dd; add_reminder takes a local yyyy-MM-ddTHH:mm in the user's time zone. A task can have several reminders, and remove_reminder takes the reminder ID from the task data. Search before acting and use only IDs returned by the tools. Tools marked as destructive delete data: ask the user before calling them.";
 
     /// <summary>
     /// Registers the MCP server over stateless Streamable HTTP. Each request gets the assistant tools of the user its personal access token belongs to.

@@ -135,16 +135,20 @@ public sealed class SharedListTests : IDisposable
     }
 
     [Fact]
-    public void ReminderSetOnThisDevice_HasNoRecordedUserUntilTheServerAttributesIt()
+    public void RemindersOfSharedListTask_AreKeptOnTaskUpdatesAndChangedSeparately()
     {
-        var task = TestData.Task(Guid.CreateVersion7(), s_sharedListId, "Buy milk", 7) with { ReminderAt = TestData.CreatedAt.AddDays(20), ReminderSetByUserId = s_owner.UserId };
+        var reminderId = Guid.CreateVersion7();
+        var reminderTime = TestData.CreatedAt.AddDays(20);
+        var task = TestData.Task(Guid.CreateVersion7(), s_sharedListId, "Buy milk", 7, reminders: [TestData.Reminder(reminderId, reminderTime)]);
         _local.Data.ApplyRemoteChanges(TestData.Changes(8, [SharedList(6)], [task]), isFullSnapshot: false);
 
         var renamedTask = _local.Data.UpdateTask(task.Id, new UpdateTaskRequest { Title = "Buy oat milk" });
-        var remindedTask = _local.Data.UpdateTask(task.Id, new UpdateTaskRequest { ReminderAt = TestData.CreatedAt.AddDays(21) });
+        var remindedTask = _local.Data.UpdateReminder(task.Id, reminderId, new UpdateTaskReminderRequest { At = reminderTime.AddDays(1) });
 
-        Assert.Equal(s_owner.UserId, renamedTask.ReminderSetByUserId);
-        Assert.Null(remindedTask.ReminderSetByUserId);
+        Assert.Equal(reminderId, Assert.Single(renamedTask.Reminders).Id);
+        Assert.Equal(reminderTime, Assert.Single(renamedTask.Reminders).At);
+        Assert.Equal(reminderId, Assert.Single(remindedTask.Reminders).Id);
+        Assert.Equal(reminderTime.AddDays(1), Assert.Single(remindedTask.Reminders).At);
     }
 
     private static TaskListResponse SharedList(long changeVersion) => TestData.List(s_sharedListId, "Groceries", changeVersion, sortOrder: 1) with { Owner = s_owner, Members = [s_member] };

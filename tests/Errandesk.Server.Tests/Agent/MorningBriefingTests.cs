@@ -176,13 +176,14 @@ public sealed class MorningBriefingTests(MongoDbContainerFixture mongoDb)
         var alice = await server.RegisterAsync("alice");
         var bob = await server.RegisterInvitedAsync(alice, "bob");
         await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("File taxes", DueDate: new DateOnly(2031, 3, 8)), HttpStatusCode.Created);
-        await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Pay rent", DueDate: new DateOnly(2031, 3, 10), IsImportant: true, Steps: [new CreateTaskStepRequest("Transfer money")], ReminderAt: new DateTimeOffset(2031, 3, 10, 9, 0, 0, TimeSpan.Zero)), HttpStatusCode.Created);
+        await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Pay rent", DueDate: new DateOnly(2031, 3, 10), IsImportant: true, Steps: [new CreateTaskStepRequest("Transfer money")], Reminders: [new CreateTaskReminderRequest(new DateTimeOffset(2031, 3, 10, 9, 0, 0, TimeSpan.Zero)), new CreateTaskReminderRequest(new DateTimeOffset(2031, 3, 10, 5, 0, 0, TimeSpan.Zero))]), HttpStatusCode.Created);
         await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Call mom", IsInMyDay: true), HttpStatusCode.Created);
         var done = await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Done already", DueDate: new DateOnly(2031, 3, 10)), HttpStatusCode.Created);
         await alice.Client.PatchAsync<TaskItemResponse>($"{TasksPath}/{done.Id}", new UpdateTaskRequest { IsCompleted = true });
         await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Later this month", DueDate: new DateOnly(2031, 3, 20)), HttpStatusCode.Created);
         await alice.Client.PostAsync<NoteResponse>("/api/notes", new CreateNoteRequest("Trip ideas", "Busan in **April**", Tags: ["travel"]), HttpStatusCode.Created);
         await bob.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Bob's secret", DueDate: new DateOnly(2031, 3, 10), IsInMyDay: true), HttpStatusCode.Created);
+        Assert.Equal(1, await server.Services.GetRequiredService<ReminderDispatcher>().DispatchDueRemindersAsync(CancellationToken));
         await RegisterDeviceAsync(alice, DevicePlatforms.Android, "alice-android");
         await RegisterDeviceAsync(alice, DevicePlatforms.Ios, "abcdef");
         await RegisterDeviceAsync(alice, DevicePlatforms.Windows, null);
@@ -199,7 +200,7 @@ public sealed class MorningBriefingTests(MongoDbContainerFixture mongoDb)
         Assert.Contains("2031-03-10T07:01", request[0].Text, StringComparison.Ordinal);
         Assert.Contains("in English", request[1].Text, StringComparison.Ordinal);
         foreach (var expected in (string[])["File taxes", "Pay rent", "Call mom", "Trip ideas", "Busan in **April**", "travel", "2031-03-10 09:00", "0 of 1 done", "\"isImportant\":true"]) Assert.Contains(expected, request[1].Text, StringComparison.Ordinal);
-        foreach (var unexpected in (string[])["Done already", "Later this month", "Bob's secret"]) Assert.DoesNotContain(unexpected, request[1].Text, StringComparison.Ordinal);
+        foreach (var unexpected in (string[])["Done already", "Later this month", "Bob's secret", "2031-03-10 05:00"]) Assert.DoesNotContain(unexpected, request[1].Text, StringComparison.Ordinal);
         var options = Assert.Single(chatClient.ReceivedOptions);
         Assert.Null(options!.Tools);
         Assert.Equal(1024, options.MaxOutputTokens);

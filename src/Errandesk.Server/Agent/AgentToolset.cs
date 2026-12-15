@@ -21,7 +21,7 @@ public sealed class AgentToolset(TaskListService taskListService, TaskService ta
 
     private static readonly HashSet<string> s_approvalRequiredToolNames = [AgentToolNames.DeleteTask, AgentToolNames.DeleteTaskList, AgentToolNames.DeleteNote];
     private static readonly HashSet<string> s_readOnlyToolNames = [AgentToolNames.ListTaskLists, AgentToolNames.SearchTasks, AgentToolNames.GetMyDay, AgentToolNames.GetOverdueTasks, AgentToolNames.SearchNotes, AgentToolNames.ReadNote, AgentToolNames.GetCurrentTime, AgentToolNames.ReadUrl];
-    private static readonly HashSet<string> s_destructiveToolNames = [AgentToolNames.DeleteTask, AgentToolNames.DeleteTaskList, AgentToolNames.DeleteNote, AgentToolNames.DeleteStep];
+    private static readonly HashSet<string> s_destructiveToolNames = [AgentToolNames.DeleteTask, AgentToolNames.DeleteTaskList, AgentToolNames.DeleteNote, AgentToolNames.DeleteStep, AgentToolNames.RemoveReminder];
     private static readonly HashSet<string> s_assistantOnlyToolNames = [AgentToolNames.ReadUrl];
 
     private Guid UserId => context.UserId;
@@ -69,8 +69,9 @@ public sealed class AgentToolset(TaskListService taskListService, TaskService ta
             Create(EditNoteContentAsync, AgentToolNames.EditNoteContent, "Replaces a piece of a note's Markdown content with new text and leaves the rest unchanged. Copy the old text exactly from read_note, including spaces and line breaks. It must appear exactly once unless replaceAll is true; include more surrounding text when it appears more than once. An empty new text deletes the old text."),
             Create(LinkNoteToTaskAsync, AgentToolNames.LinkNoteToTask, "Links a note to a task."),
             Create(GetCurrentTimeAsync, AgentToolNames.GetCurrentTime, "Returns the current local date, time and weekday of the user."),
-            Create(SetReminderAsync, AgentToolNames.SetReminder, "Sets the reminder of a task to a local date and time in the user's time zone, or removes it. The user gets a notification at that time."),
-            Create(SetRecurrenceAsync, AgentToolNames.SetRecurrence, "Makes a task repeat, changes how it repeats, or stops it from repeating. A repeating task without a due date becomes due today, or on the first chosen weekday from today. Completing a repeating task creates its next occurrence, with the reminder moved by the same number of days."),
+            Create(AddReminderAsync, AgentToolNames.AddReminder, "Adds a reminder to a task at a local date and time in the user's time zone. The user gets a notification at that time. A task can have several reminders."),
+            Create(RemoveReminderAsync, AgentToolNames.RemoveReminder, "Removes a reminder of a task. The reminder IDs are in the reminders of the task data. The removal can be undone from the chat."),
+            Create(SetRecurrenceAsync, AgentToolNames.SetRecurrence, "Makes a task repeat, changes how it repeats, or stops it from repeating. A repeating task without a due date becomes due today, or on the first chosen weekday from today. Completing a repeating task creates its next occurrence, with the reminders moved by the same number of days."),
             new ApprovalRequiredAIFunction(Create(DeleteTaskAsync, AgentToolNames.DeleteTask, "Deletes a task. The user must approve this.")),
             new ApprovalRequiredAIFunction(Create(DeleteTaskListAsync, AgentToolNames.DeleteTaskList, "Deletes a task list together with all its tasks. The default list cannot be deleted. The user must approve this.")),
             new ApprovalRequiredAIFunction(Create(DeleteNoteAsync, AgentToolNames.DeleteNote, "Deletes a note. The user must approve this.")),
@@ -127,14 +128,24 @@ public sealed class AgentToolset(TaskListService taskListService, TaskService ta
         return new AgentToolOutcome(task, agentActionId);
     });
 
-    public Task<object> SetReminderAsync([Description("ID of the task.")] Guid taskId, [Description("Local date and time of the reminder in the user's time zone, as yyyy-MM-ddTHH:mm.")] string? reminderTime = null, [Description("Remove the reminder instead of setting one.")] bool remove = false, CancellationToken cancellationToken = default) => RunAsync(AgentToolNames.SetReminder, async () =>
+    public Task<object> AddReminderAsync([Description("ID of the task.")] Guid taskId, [Description("Local date and time of the reminder in the user's time zone, as yyyy-MM-ddTHH:mm.")] string reminderTime, CancellationToken cancellationToken = default) => RunAsync(AgentToolNames.AddReminder, async () =>
     {
         var user = await userService.GetAsync(UserId, cancellationToken);
-        DateTimeOffset? reminderAt = remove ? null : new DateTimeOffset(UserTimeZones.ToUtc(ParseLocalDateTime(reminderTime), user.TimeZone));
-        var outcome = await ChangeAsync(AgentToolNames.SetReminder, EntityTypes.Task, taskId, () => taskService.UpdateAsync(UserId, taskId, new UpdateTaskRequest { ReminderAt = reminderAt }, cancellationToken), task => task.Id, cancellationToken);
+        var reminderUtcTime = UserTimeZones.ToUtc(ParseLocalDateTime(reminderTime), user.TimeZone);
+        var reminderId = Guid.CreateVersion7();
+        var outcome = await ChangeAsync(AgentToolNames.AddReminder, EntityTypes.Task, taskId, () => taskService.AddReminderAsync(UserId, taskId, new CreateTaskReminderRequest(new DateTimeOffset(reminderUtcTime), reminderId), cancellationToken), task => task.Id, cancellationToken);
         var task = (TaskItemResponse)outcome.Result;
-        var reminderLocalTime = task.ReminderAt is { } taskReminderAt ? UserTimeZones.ToLocal(taskReminderAt.UtcDateTime, user.TimeZone).ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture) : null;
-        return outcome with { Result = new AgentReminderResult(task.Id, task.Title, reminderLocalTime, user.TimeZone) };
+        var reminder = task.Reminders.FirstOrDefault(stored => stored.Id == reminderId) ?? task.Reminders.FirstOrDefault(stored => stored.At.UtcDateTime.Ticks / TimeSpan.TicksPerMinute == reminderUtcTime.Ticks / TimeSpan.TicksPerMinute);
+        var reminderLocalTime = reminder is { } addedReminder ? UserTimeZones.ToLocal(addedReminder.At.UtcDateTime, user.TimeZone).ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture) : null;
+        return outcome with { Result = new AgentReminderResult(task.Id, task.Title, reminder?.Id, reminderLocalTime, user.TimeZone) };
+    });
+
+    public Task<object> RemoveReminderAsync([Description("ID of the task.")] Guid taskId, [Description("ID of the reminder.")] Guid reminderId, CancellationToken cancellationToken = default) => RunAsync(AgentToolNames.RemoveReminder, async () =>
+    {
+        var user = await userService.GetAsync(UserId, cancellationToken);
+        var outcome = await ChangeAsync(AgentToolNames.RemoveReminder, EntityTypes.Task, taskId, () => taskService.RemoveReminderAsync(UserId, taskId, reminderId, cancellationToken), task => task.Id, cancellationToken);
+        var task = (TaskItemResponse)outcome.Result;
+        return outcome with { Result = new AgentReminderResult(task.Id, task.Title, reminderId, null, user.TimeZone) };
     });
 
     public Task<object> SetRecurrenceAsync([Description("ID of the task.")] Guid taskId, [Description("One of: daily, weekdays (Monday to Friday), weekly, monthly, yearly, or none to stop repeating.")] string frequency, [Description("Repeat every this many days, weeks, months or years.")] int interval = 1, [Description("Days for a weekly repeat, such as monday and thursday. Omit to repeat on the weekday of the due date.")] string[]? daysOfWeek = null, CancellationToken cancellationToken = default) => RunAsync(AgentToolNames.SetRecurrence, () =>

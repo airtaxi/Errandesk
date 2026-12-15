@@ -10,6 +10,8 @@ namespace Errandesk.Client.Models;
 /// </summary>
 public sealed partial class TaskItemModel : ObservableObject
 {
+    private const int MaximumReminderCount = 10;
+
     public TaskItemModel(TaskItemResponse response, TaskViewKind viewKind)
     {
         Id = response.Id;
@@ -27,6 +29,8 @@ public sealed partial class TaskItemModel : ObservableObject
     public long ChangeVersion { get; private set; }
 
     public ObservableCollection<TaskStepModel> Steps { get; } = [];
+
+    public ObservableCollection<TaskReminderModel> Reminders { get; } = [];
 
     public ObservableCollection<LinkedNoteModel> LinkedNotes { get; } = [];
 
@@ -62,10 +66,6 @@ public sealed partial class TaskItemModel : ObservableObject
     public partial bool IsInMyDay { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasReminder), nameof(ReminderText), nameof(RowReminderText), nameof(HasMetadata))]
-    public partial DateTimeOffset? ReminderAt { get; set; }
-
-    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasRecurrence), nameof(RecurrenceText), nameof(HasMetadata))]
     public partial TaskRecurrence? Recurrence { get; set; }
 
@@ -95,17 +95,29 @@ public sealed partial class TaskItemModel : ObservableObject
 
     public string LinkedNoteCountText => string.Format(CultureInfo.CurrentCulture, LocalizedStrings.Get(LinkedNoteCount == 1 ? "LinkedNoteCountSingularFormat" : "LinkedNoteCountFormat"), LinkedNoteCount);
 
-    public bool HasReminder => ReminderAt is not null;
+    /// <summary>
+    /// The earliest reminder that was not sent yet.
+    /// </summary>
+    public TaskReminderModel? NextReminder => Reminders.FirstOrDefault(reminder => !reminder.IsSent);
+
+    public bool HasReminder => NextReminder is not null;
 
     /// <summary>
-    /// The reminder time in local time, such as "Tomorrow, 9:00 AM"; empty without a reminder.
+    /// The next reminder in the task row: only the time of day when it falls on the due date shown beside it,
+    /// followed by the number of other reminders when the task has more than one.
     /// </summary>
-    public string ReminderText => ReminderAt is { } reminderAt ? DateDisplayHelper.FormatReminder(reminderAt) : string.Empty;
+    public string RowReminderText
+    {
+        get
+        {
+            if (NextReminder is not { } nextReminder) return string.Empty;
+            var nextText = DueDate == DateOnly.FromDateTime(nextReminder.At.ToLocalTime().DateTime) ? DateDisplayHelper.FormatTime(nextReminder.At) : DateDisplayHelper.FormatReminder(nextReminder.At);
+            if (Reminders.Count <= 1) return nextText;
+            return $"{nextText} {string.Format(CultureInfo.CurrentCulture, LocalizedStrings.Get("ReminderRowCountFormat"), Reminders.Count - 1)}";
+        }
+    }
 
-    /// <summary>
-    /// The reminder in the task row: only the time of day when the reminder falls on the due date shown beside it.
-    /// </summary>
-    public string RowReminderText => ReminderAt is not { } reminderAt ? string.Empty : DueDate == DateOnly.FromDateTime(reminderAt.ToLocalTime().DateTime) ? DateDisplayHelper.FormatTime(reminderAt) : DateDisplayHelper.FormatReminder(reminderAt);
+    public bool IsReminderLimitReached => Reminders.Count >= MaximumReminderCount;
 
     public bool HasRecurrence => Recurrence is not null;
 
@@ -141,11 +153,11 @@ public sealed partial class TaskItemModel : ObservableObject
         IsCompleted = response.IsCompleted;
         DueDate = response.DueDate;
         IsInMyDay = response.IsInMyDay;
-        ReminderAt = response.ReminderAt;
         if (!AreSameRecurrence(Recurrence, response.Recurrence)) Recurrence = response.Recurrence;
         SortOrder = response.SortOrder;
         CreatedAt = response.CreatedAt;
         ApplySteps(response.Steps);
+        ApplyReminders(response.Reminders);
         ApplyLinkedNotes(response.LinkedNotes);
         return true;
     }
@@ -186,5 +198,28 @@ public sealed partial class TaskItemModel : ObservableObject
 
         StepCount = steps.Count;
         CompletedStepCount = steps.Count(step => step.IsCompleted);
+    }
+
+    private void ApplyReminders(IReadOnlyList<TaskReminderResponse> reminders)
+    {
+        var hasSameReminders = Reminders.Count == reminders.Count && Reminders.Select(reminder => reminder.Id).SequenceEqual(reminders.Select(reminder => reminder.Id));
+        if (hasSameReminders)
+        {
+            for (var index = 0; index < reminders.Count; index++)
+            {
+                Reminders[index].Apply(reminders[index]);
+            }
+        }
+        else
+        {
+            Reminders.Clear();
+            foreach (var reminder in reminders) Reminders.Add(new TaskReminderModel(reminder));
+        }
+
+        OnPropertyChanged(nameof(HasReminder));
+        OnPropertyChanged(nameof(NextReminder));
+        OnPropertyChanged(nameof(RowReminderText));
+        OnPropertyChanged(nameof(IsReminderLimitReached));
+        OnPropertyChanged(nameof(HasMetadata));
     }
 }

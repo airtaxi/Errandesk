@@ -14,6 +14,8 @@ public sealed partial class TaskDetailView : UserControl
 {
     public static readonly DependencyProperty ViewModelProperty = DependencyProperty.Register(nameof(ViewModel), typeof(TaskDetailViewModel), typeof(TaskDetailView), new PropertyMetadata(null, OnViewModelChanged));
 
+    private bool _isOpeningReminderMenuForRow;
+
     public TaskDetailView() => InitializeComponent();
 
     public TaskDetailViewModel? ViewModel
@@ -85,7 +87,31 @@ public sealed partial class TaskDetailView : UserControl
         }
     }
 
-    private void OnReminderMenuFlyoutOpening(object sender, object e) => ViewModel?.RefreshReminderSuggestions();
+    private void OnReminderMenuFlyoutOpening(object sender, object e)
+    {
+        if (!_isOpeningReminderMenuForRow) ViewModel?.BeginAddReminder();
+        _isOpeningReminderMenuForRow = false;
+        ViewModel?.RefreshReminderSuggestions();
+    }
+
+    private void OnReminderRowButtonClicked(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } viewModel || sender is not FrameworkElement { DataContext: TaskReminderModel reminder } button) return;
+        viewModel.BeginEditReminder(reminder);
+        if (AddReminderButton.Flyout is { } flyout)
+        {
+            _isOpeningReminderMenuForRow = true;
+            flyout.ShowAt(button);
+        }
+    }
+
+    private async void OnDeleteReminderButtonClicked(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is { } viewModel && sender is FrameworkElement { DataContext: TaskReminderModel reminder })
+        {
+            await viewModel.RemoveReminderAsync(reminder);
+        }
+    }
 
     private async void OnCustomReminderMenuItemClicked(object sender, RoutedEventArgs e)
     {
@@ -93,7 +119,7 @@ public sealed partial class TaskDetailView : UserControl
 
         var customReminderView = new CustomReminderView(viewModel.GetCustomReminderStart());
         if (!await App.GetService<DialogService>().ShowContentAsync(LocalizedStrings.Get("CustomReminderDialogTitle"), customReminderView, LocalizedStrings.Get("DialogSaveButtonText"))) return;
-        if (customReminderView.SelectedReminder is { } reminderAt && ReferenceEquals(viewModel.CurrentTask, task)) await viewModel.SetReminderAsync(reminderAt);
+        if (customReminderView.SelectedReminder is { } reminderTime && ReferenceEquals(viewModel.CurrentTask, task)) await viewModel.ApplyCustomReminderAsync(reminderTime);
     }
 
     private async void OnCustomRecurrenceMenuItemClicked(object sender, RoutedEventArgs e)

@@ -17,6 +17,8 @@ public sealed class TemporaryDataService : IDisposable
         Data = new LocalDataService(Store, TimeProvider);
     }
 
+    public string DatabasePath => _databasePath;
+
     public FakeTimeProvider TimeProvider { get; } = new(DefaultStartTime);
 
     public LocalStore Store { get; }

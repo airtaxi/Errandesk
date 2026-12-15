@@ -2,6 +2,7 @@ using System.Net;
 using Errandesk.Contracts;
 using Errandesk.Server.Services;
 using Errandesk.Server.Tests.Infrastructure;
+using static Errandesk.Server.Tests.Sharing.SharingTestHelpers;
 
 namespace Errandesk.Server.Tests.Api;
 
@@ -37,16 +38,18 @@ public sealed class RecurrenceEndpointTests(MongoDbContainerFixture mongoDb)
     {
         await using var server = await ApiTestServer.StartAsync(mongoDb);
         var alice = await server.RegisterAsync("alice");
-        var reminderAt = new DateTimeOffset(2031, 3, 11, 8, 15, 0, TimeSpan.FromHours(9));
+        var reminderTime = new DateTimeOffset(2031, 3, 11, 8, 15, 0, TimeSpan.FromHours(9));
 
-        var task = await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Team sync", DueDate: new DateOnly(2031, 3, 11), ReminderAt: reminderAt, Recurrence: new TaskRecurrence(RecurrenceFrequency.Weekly, 1, [DayOfWeek.Tuesday])), HttpStatusCode.Created);
+        var task = await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Team sync", DueDate: new DateOnly(2031, 3, 11), Reminders: [new CreateTaskReminderRequest(reminderTime)], Recurrence: new TaskRecurrence(RecurrenceFrequency.Weekly, 1, [DayOfWeek.Tuesday])), HttpStatusCode.Created);
         var json = await alice.Client.SendExpectingAsync(HttpMethod.Get, $"{TasksPath}/{task.Id}", null, HttpStatusCode.OK);
 
         Assert.Contains("\"frequency\":\"weekly\"", json);
-        Assert.Contains("\"reminderAt\":\"2031-03-10T23:15:00+00:00\"", json);
+        Assert.Contains("\"reminders\":[{", json);
+        Assert.Contains("\"at\":\"2031-03-10T23:15:00+00:00\"", json);
+        Assert.Contains("\"sentAt\":null", json);
         Assert.Contains("\"nextOccurrenceId\":null", json);
-        Assert.Equal(reminderAt, task.ReminderAt);
-        Assert.Equal(TimeSpan.Zero, task.ReminderAt?.Offset);
+        Assert.Equal(reminderTime, Assert.Single(task.Reminders).At);
+        Assert.Equal(TimeSpan.Zero, task.Reminders[0].At.Offset);
     }
 
     [Fact]
@@ -55,8 +58,8 @@ public sealed class RecurrenceEndpointTests(MongoDbContainerFixture mongoDb)
         await using var server = await ApiTestServer.StartAsync(mongoDb);
         var alice = await server.RegisterAsync("alice", timeZone: "Asia/Seoul");
         var list = await alice.Client.PostAsync<TaskListResponse>("/api/lists", new CreateTaskListRequest("Home"), HttpStatusCode.Created);
-        var reminderAt = new DateTimeOffset(2031, 3, 10, 0, 30, 0, TimeSpan.Zero);
-        var task = await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Take out trash", ListId: list.Id, Body: "Both bins", IsImportant: true, DueDate: s_seoulToday, IsInMyDay: true, Steps: [new CreateTaskStepRequest("Kitchen", IsCompleted: true), new CreateTaskStepRequest("Bathroom")], ReminderAt: reminderAt, Recurrence: new TaskRecurrence(RecurrenceFrequency.Weekly, 1, [DayOfWeek.Monday, DayOfWeek.Thursday])), HttpStatusCode.Created);
+        var reminderTime = new DateTimeOffset(2031, 3, 10, 0, 30, 0, TimeSpan.Zero);
+        var task = await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Take out trash", ListId: list.Id, Body: "Both bins", IsImportant: true, DueDate: s_seoulToday, IsInMyDay: true, Steps: [new CreateTaskStepRequest("Kitchen", IsCompleted: true), new CreateTaskStepRequest("Bathroom")], Reminders: [new CreateTaskReminderRequest(reminderTime)], Recurrence: new TaskRecurrence(RecurrenceFrequency.Weekly, 1, [DayOfWeek.Monday, DayOfWeek.Thursday])), HttpStatusCode.Created);
 
         var completed = await alice.Client.PatchAsync<TaskItemResponse>($"{TasksPath}/{task.Id}", new UpdateTaskRequest { IsCompleted = true });
 
@@ -71,7 +74,10 @@ public sealed class RecurrenceEndpointTests(MongoDbContainerFixture mongoDb)
         Assert.False(next.IsCompleted);
         Assert.False(next.IsInMyDay);
         Assert.Equal(new DateOnly(2031, 3, 13), next.DueDate);
-        Assert.Equal(reminderAt.AddDays(3), next.ReminderAt);
+        var nextReminder = Assert.Single(next.Reminders);
+        Assert.Equal(reminderTime.AddDays(3), nextReminder.At);
+        Assert.Null(nextReminder.SentAt);
+        Assert.NotEqual(task.Reminders[0].Id, nextReminder.Id);
         Assert.Equal(RecurrenceFrequency.Weekly, next.Recurrence?.Frequency);
         Assert.Equal(1, next.Recurrence?.Interval);
         Assert.Equal([DayOfWeek.Monday, DayOfWeek.Thursday], next.Recurrence?.DaysOfWeek);
@@ -79,6 +85,40 @@ public sealed class RecurrenceEndpointTests(MongoDbContainerFixture mongoDb)
         Assert.Equal(["Kitchen", "Bathroom"], next.Steps.Select(step => step.Title));
         Assert.All(next.Steps, step => Assert.False(step.IsCompleted));
         Assert.Empty(next.Steps.Select(step => step.Id).Intersect(task.Steps.Select(step => step.Id)));
+    }
+
+    [Fact]
+    public async Task CompletingARepeatingTask_ShiftsEachReminderInItsOwnUsersTimeZone()
+    {
+        await using var server = await ApiTestServer.StartAsync(mongoDb);
+        var alice = await server.RegisterAsync("alice");
+        var bob = await server.RegisterInvitedAsync(alice, "bob", "America/Los_Angeles");
+        var list = await CreateListAsync(alice, "Household");
+        await ShareAsync(alice, list.Id, "bob");
+        var dueDate = new DateOnly(2031, 3, 8);
+        var reminderTime = new DateTimeOffset(2031, 3, 8, 17, 0, 0, TimeSpan.Zero);
+        var task = await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Water plants", ListId: list.Id, DueDate: dueDate, Reminders: [new CreateTaskReminderRequest(reminderTime)], Recurrence: new TaskRecurrence(RecurrenceFrequency.Weekly, 1, [DayOfWeek.Saturday])), HttpStatusCode.Created);
+        await bob.Client.PostAsync<TaskItemResponse>($"{TasksPath}/{task.Id}/reminders", new CreateTaskReminderRequest(reminderTime));
+
+        var completed = await alice.Client.PatchAsync<TaskItemResponse>($"{TasksPath}/{task.Id}", new UpdateTaskRequest { IsCompleted = true });
+
+        var nextOccurrenceId = Assert.NotNull(completed.NextOccurrenceId);
+        var nextForAlice = await alice.Client.GetAsync<TaskItemResponse>($"{TasksPath}/{nextOccurrenceId}");
+        var nextForBob = await bob.Client.GetAsync<TaskItemResponse>($"{TasksPath}/{nextOccurrenceId}");
+        var aliceNextReminder = Assert.Single(nextForAlice.Reminders);
+        var bobNextReminder = Assert.Single(nextForBob.Reminders);
+        Assert.Equal(new DateOnly(2031, 3, 15), nextForAlice.DueDate);
+        Assert.Equal(new DateTimeOffset(2031, 3, 15, 17, 0, 0, TimeSpan.Zero), aliceNextReminder.At);
+        Assert.Equal(new DateTimeOffset(2031, 3, 15, 16, 0, 0, TimeSpan.Zero), bobNextReminder.At);
+        Assert.Null(aliceNextReminder.SentAt);
+        Assert.Null(bobNextReminder.SentAt);
+        var originalReminderIds = (await server.FindRawAsync(server.Database.Tasks, task.Id)).Reminders.Select(reminder => reminder.Id).ToHashSet();
+        Assert.DoesNotContain(aliceNextReminder.Id, originalReminderIds);
+        Assert.DoesNotContain(bobNextReminder.Id, originalReminderIds);
+        var storedNext = await server.FindRawAsync(server.Database.Tasks, nextOccurrenceId);
+        Assert.Equal(2, storedNext.Reminders.Count);
+        Assert.Contains(storedNext.Reminders, reminder => reminder.UserId == alice.Id && reminder.Id == aliceNextReminder.Id);
+        Assert.Contains(storedNext.Reminders, reminder => reminder.UserId == bob.Id && reminder.Id == bobNextReminder.Id);
     }
 
     [Fact]
@@ -194,28 +234,31 @@ public sealed class RecurrenceEndpointTests(MongoDbContainerFixture mongoDb)
 
         await alice.Client.SendExpectingProblemAsync(HttpMethod.Post, TasksPath, new CreateTaskRequest("Bad", Recurrence: new TaskRecurrence(RecurrenceFrequency.Daily, 0)), HttpStatusCode.BadRequest);
         await alice.Client.SendExpectingProblemAsync(HttpMethod.Patch, $"{TasksPath}/{task.Id}", new UpdateTaskRequest { Recurrence = new TaskRecurrence(RecurrenceFrequency.Monthly, 1, [DayOfWeek.Monday]) }, HttpStatusCode.BadRequest);
-        await alice.Client.SendExpectingProblemAsync(HttpMethod.Patch, $"{TasksPath}/{task.Id}", new UpdateTaskRequest { ReminderAt = new DateTimeOffset(1999, 12, 31, 0, 0, 0, TimeSpan.Zero) }, HttpStatusCode.BadRequest);
+        await alice.Client.SendExpectingProblemAsync(HttpMethod.Post, $"{TasksPath}/{task.Id}/reminders", new CreateTaskReminderRequest(new DateTimeOffset(1999, 12, 31, 0, 0, 0, TimeSpan.Zero)), HttpStatusCode.BadRequest);
+        await alice.Client.SendExpectingProblemAsync(HttpMethod.Post, TasksPath, new CreateTaskRequest("Bad reminder", Reminders: [new CreateTaskReminderRequest(new DateTimeOffset(1999, 12, 31, 0, 0, 0, TimeSpan.Zero))]), HttpStatusCode.BadRequest);
         Assert.Equal(task.ChangeVersion, (await alice.Client.GetAsync<TaskItemResponse>($"{TasksPath}/{task.Id}")).ChangeVersion);
     }
 
     [Fact]
-    public async Task Reminder_CanBeSetChangedAndRemoved()
+    public async Task Reminder_CanBeAddedChangedAndRemoved()
     {
         await using var server = await ApiTestServer.StartAsync(mongoDb);
         var alice = await server.RegisterAsync("alice");
         var task = await alice.Client.PostAsync<TaskItemResponse>(TasksPath, new CreateTaskRequest("Call mom"), HttpStatusCode.Created);
         var path = $"{TasksPath}/{task.Id}";
-        var reminderAt = ApiTestServer.DefaultStartTime.AddHours(2);
+        var reminderTime = ApiTestServer.DefaultStartTime.AddHours(2);
 
-        var withReminder = await alice.Client.PatchAsync<TaskItemResponse>(path, new UpdateTaskRequest { ReminderAt = reminderAt });
+        var withReminder = await alice.Client.PostAsync<TaskItemResponse>($"{path}/reminders", new CreateTaskReminderRequest(reminderTime));
+        var reminderId = Assert.Single(withReminder.Reminders).Id;
         var otherChange = await alice.Client.PatchAsync<TaskItemResponse>(path, new UpdateTaskRequest { IsImportant = true });
-        var withoutReminder = await alice.Client.PatchAsync<TaskItemResponse>(path, new UpdateTaskRequest { ReminderAt = null });
+        var changedReminder = await alice.Client.PatchAsync<TaskItemResponse>($"{path}/reminders/{reminderId}", new UpdateTaskReminderRequest { At = reminderTime.AddHours(1) });
+        var withoutReminder = await alice.Client.SendAsync<TaskItemResponse>(HttpMethod.Delete, $"{path}/reminders/{reminderId}");
 
-        Assert.Equal(reminderAt, withReminder.ReminderAt);
-        Assert.Equal(reminderAt, otherChange.ReminderAt);
-        Assert.Null(withoutReminder.ReminderAt);
+        Assert.Equal(reminderTime, Assert.Single(withReminder.Reminders).At);
+        Assert.Equal(reminderTime, Assert.Single(otherChange.Reminders).At);
+        Assert.Equal(reminderTime.AddHours(1), Assert.Single(changedReminder.Reminders).At);
+        Assert.Empty(withoutReminder.Reminders);
         var stored = await server.FindRawAsync(server.Database.Tasks, task.Id);
-        Assert.Null(stored.ReminderAt);
-        Assert.Null(stored.ReminderSetByUserId);
+        Assert.Empty(stored.Reminders);
     }
 }

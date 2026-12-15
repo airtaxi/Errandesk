@@ -168,6 +168,7 @@ public sealed class LocalDataService(LocalStore store, TimeProvider timeProvider
             ListId = listId,
             SortOrder = task.SortOrder,
             Steps = task.Steps.Count == 0 ? null : [.. task.Steps.Select(step => new CreateTaskStepRequest(step.Title, step.Id, step.IsCompleted, step.SortOrder))],
+            Reminders = task.Reminders.Count == 0 ? null : [.. task.Reminders.Select(reminder => new CreateTaskReminderRequest(reminder.At, reminder.Id))],
         };
         Commit(() =>
         {
@@ -246,6 +247,54 @@ public sealed class LocalDataService(LocalStore store, TimeProvider timeProvider
         {
             store.UpsertTask(updatedTask);
             Enqueue<object>(EntityTypes.Task, taskId, HttpMethod.Delete, $"api/tasks/{taskId}/steps/{stepId}", null, null);
+        });
+        return RaiseTaskChanged(taskId);
+    }
+
+    /// <summary>
+    /// Adds a reminder at the given time. A time in the same minute as an existing reminder, or an ID the task already has, changes nothing.
+    /// </summary>
+    /// <exception cref="LocalItemNotFoundException">The task is not stored.</exception>
+    /// <exception cref="InvalidOperationException">The task already has the maximum number of reminders.</exception>
+    public TaskItemResponse AddReminder(Guid taskId, DateTimeOffset at, Guid? reminderId = null)
+    {
+        var task = store.GetTask(taskId) ?? throw new LocalItemNotFoundException(EntityTypes.Task, taskId);
+        var requestedReminderId = reminderId ?? Guid.CreateVersion7();
+        var updatedTask = LocalEditRules.AddReminder(task, new CreateTaskReminderRequest(at), requestedReminderId, Now);
+        if (ReferenceEquals(updatedTask, task)) return GetTask(taskId)!;
+
+        var addedReminder = updatedTask.Reminders.First(reminder => reminder.Id == requestedReminderId);
+        var request = new CreateTaskReminderRequest(addedReminder.At, requestedReminderId);
+        Commit(() =>
+        {
+            store.UpsertTask(updatedTask);
+            Enqueue(EntityTypes.Task, taskId, HttpMethod.Post, $"api/tasks/{taskId}/reminders", request, JsonContext.CreateTaskReminderRequest);
+        });
+        return RaiseTaskChanged(taskId);
+    }
+
+    /// <exception cref="LocalItemNotFoundException">The task or the reminder is not stored.</exception>
+    public TaskItemResponse UpdateReminder(Guid taskId, Guid reminderId, UpdateTaskReminderRequest request)
+    {
+        var task = store.GetTask(taskId) ?? throw new LocalItemNotFoundException(EntityTypes.Task, taskId);
+        var updatedTask = LocalEditRules.UpdateReminder(task, reminderId, request, Now);
+        Commit(() =>
+        {
+            store.UpsertTask(updatedTask);
+            Enqueue(EntityTypes.Task, taskId, HttpMethod.Patch, $"api/tasks/{taskId}/reminders/{reminderId}", request, JsonContext.UpdateTaskReminderRequest);
+        });
+        return RaiseTaskChanged(taskId);
+    }
+
+    /// <exception cref="LocalItemNotFoundException">The task or the reminder is not stored.</exception>
+    public TaskItemResponse DeleteReminder(Guid taskId, Guid reminderId)
+    {
+        var task = store.GetTask(taskId) ?? throw new LocalItemNotFoundException(EntityTypes.Task, taskId);
+        var updatedTask = LocalEditRules.RemoveReminder(task, reminderId, Now);
+        Commit(() =>
+        {
+            store.UpsertTask(updatedTask);
+            Enqueue<object>(EntityTypes.Task, taskId, HttpMethod.Delete, $"api/tasks/{taskId}/reminders/{reminderId}", null, null);
         });
         return RaiseTaskChanged(taskId);
     }

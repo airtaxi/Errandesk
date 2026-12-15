@@ -13,7 +13,7 @@ namespace Errandesk.Client.Sync;
 /// <remarks>Members are synchronous and serialized, so the store can be used from any thread.</remarks>
 public sealed class LocalStore : IDisposable
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private const string VersionKey = "version";
     private const string LastSyncedAtKey = "lastSyncedAt";
     private const string DateFormat = "yyyy-MM-dd";
@@ -21,12 +21,12 @@ public sealed class LocalStore : IDisposable
     private static readonly string[] s_schemaStatements =
     [
         "CREATE TABLE IF NOT EXISTS lists (id TEXT PRIMARY KEY, sort_order REAL NOT NULL, change_version INTEGER NOT NULL, payload TEXT NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, list_id TEXT NOT NULL, is_important INTEGER NOT NULL, is_completed INTEGER NOT NULL, due_date TEXT NULL, my_day_date TEXT NULL, reminder_at TEXT NULL, change_version INTEGER NOT NULL, payload TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, list_id TEXT NOT NULL, is_important INTEGER NOT NULL, is_completed INTEGER NOT NULL, due_date TEXT NULL, my_day_date TEXT NULL, next_reminder_at TEXT NULL, change_version INTEGER NOT NULL, payload TEXT NOT NULL)",
         "CREATE INDEX IF NOT EXISTS tasks_list_id ON tasks (list_id)",
         "CREATE INDEX IF NOT EXISTS tasks_my_day_date ON tasks (my_day_date)",
         "CREATE INDEX IF NOT EXISTS tasks_due_date ON tasks (due_date)",
         "CREATE INDEX IF NOT EXISTS tasks_is_important ON tasks (is_important)",
-        "CREATE INDEX IF NOT EXISTS tasks_reminder_at ON tasks (reminder_at)",
+        "CREATE INDEX IF NOT EXISTS tasks_next_reminder_at ON tasks (next_reminder_at)",
         "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, excerpt TEXT NOT NULL, tags TEXT NOT NULL, is_pinned INTEGER NOT NULL, updated_at TEXT NOT NULL, change_version INTEGER NOT NULL, payload TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS note_links (note_id TEXT NOT NULL, task_id TEXT NOT NULL, PRIMARY KEY (note_id, task_id))",
         "CREATE INDEX IF NOT EXISTS note_links_task_id ON note_links (task_id)",
@@ -148,7 +148,7 @@ public sealed class LocalStore : IDisposable
 
     public IReadOnlyList<TaskItemResponse> GetPlannedTasks() => QueryTasks("due_date IS NOT NULL");
 
-    public IReadOnlyList<TaskItemResponse> GetOpenTasksWithReminders() => QueryTasks("reminder_at IS NOT NULL AND is_completed = 0");
+    public IReadOnlyList<TaskItemResponse> GetOpenTasksWithReminders() => QueryTasks("next_reminder_at IS NOT NULL AND is_completed = 0");
 
     public TaskItemResponse? GetTask(Guid id) => QueryTasks("id = $id", ("$id", ToText(id))).FirstOrDefault();
 
@@ -178,7 +178,8 @@ public sealed class LocalStore : IDisposable
     public void UpsertTask(TaskItemResponse task)
     {
         var storedTask = task with { LinkedNotes = [] };
-        Execute("INSERT INTO tasks (id, list_id, is_important, is_completed, due_date, my_day_date, reminder_at, change_version, payload) VALUES ($id, $listId, $isImportant, $isCompleted, $dueDate, $myDayDate, $reminderAt, $changeVersion, $payload) ON CONFLICT (id) DO UPDATE SET list_id = excluded.list_id, is_important = excluded.is_important, is_completed = excluded.is_completed, due_date = excluded.due_date, my_day_date = excluded.my_day_date, reminder_at = excluded.reminder_at, change_version = excluded.change_version, payload = excluded.payload", ("$id", ToText(task.Id)), ("$listId", ToText(task.ListId)), ("$isImportant", task.IsImportant), ("$isCompleted", task.IsCompleted), ("$dueDate", task.DueDate is { } dueDate ? ToText(dueDate) : null), ("$myDayDate", task.MyDayDate is { } myDayDate ? ToText(myDayDate) : null), ("$reminderAt", task.ReminderAt is { } reminderAt ? ToText(reminderAt) : null), ("$changeVersion", task.ChangeVersion), ("$payload", JsonSerializer.Serialize(storedTask, JsonContext.TaskItemResponse)));
+        var nextReminderTime = task.Reminders.Where(reminder => reminder.SentAt is null).OrderBy(reminder => reminder.At).FirstOrDefault()?.At;
+        Execute("INSERT INTO tasks (id, list_id, is_important, is_completed, due_date, my_day_date, next_reminder_at, change_version, payload) VALUES ($id, $listId, $isImportant, $isCompleted, $dueDate, $myDayDate, $nextReminderTime, $changeVersion, $payload) ON CONFLICT (id) DO UPDATE SET list_id = excluded.list_id, is_important = excluded.is_important, is_completed = excluded.is_completed, due_date = excluded.due_date, my_day_date = excluded.my_day_date, next_reminder_at = excluded.next_reminder_at, change_version = excluded.change_version, payload = excluded.payload", ("$id", ToText(task.Id)), ("$listId", ToText(task.ListId)), ("$isImportant", task.IsImportant), ("$isCompleted", task.IsCompleted), ("$dueDate", task.DueDate is { } dueDate ? ToText(dueDate) : null), ("$myDayDate", task.MyDayDate is { } myDayDate ? ToText(myDayDate) : null), ("$nextReminderTime", nextReminderTime is { } nextReminder ? ToText(nextReminder) : null), ("$changeVersion", task.ChangeVersion), ("$payload", JsonSerializer.Serialize(storedTask, JsonContext.TaskItemResponse)));
     }
 
     /// <returns><see langword="true"/> when the task was stored.</returns>
@@ -367,10 +368,27 @@ public sealed class LocalStore : IDisposable
 
             RunInTransaction(() =>
             {
+                if (storedSchemaVersion > 0)
+                {
+                    foreach (var tableName in GetTableNames())
+                    {
+                        Execute($"DROP TABLE IF EXISTS \"{tableName}\"");
+                    }
+                }
+
                 foreach (var statement in s_schemaStatements) Execute(statement);
                 Execute($"PRAGMA user_version = {SchemaVersion.ToString(CultureInfo.InvariantCulture)}");
             });
         }
+    }
+
+    private List<string> GetTableNames()
+    {
+        using var command = CreateCommand("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");
+        using var reader = command.ExecuteReader();
+        List<string> tableNames = [];
+        while (reader.Read()) tableNames.Add(reader.GetString(0));
+        return tableNames;
     }
 
     private IReadOnlyList<TaskItemResponse> QueryTasks(string condition, params (string Name, object? Value)[] parameters) => QueryPayloads($"SELECT payload FROM tasks WHERE {condition}", JsonContext.TaskItemResponse, parameters);

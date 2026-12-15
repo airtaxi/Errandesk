@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Errandesk.Server.Controllers;
 
 /// <summary>
-/// The signed-in user's tasks and their steps.
+/// The signed-in user's tasks and their steps and reminders.
 /// </summary>
 [ApiController]
 [Route("api/tasks")]
@@ -75,4 +75,25 @@ public sealed class TasksController(TaskService taskService) : ControllerBase
     [ProducesResponseType<TaskItemResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public Task<TaskItemResponse> DeleteStepAsync(Guid taskId, Guid stepId, CancellationToken cancellationToken) => taskService.DeleteStepAsync(User.GetUserId(), taskId, stepId, cancellationToken);
+
+    /// <summary>Adds a reminder and returns the whole task.</summary>
+    [HttpPost("{taskId:guid}/reminders")]
+    [ProducesResponseType<TaskItemResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<TaskItemResponse> AddReminderAsync(Guid taskId, CreateTaskReminderRequest request, CancellationToken cancellationToken) => taskService.AddReminderAsync(User.GetUserId(), taskId, request, cancellationToken);
+
+    /// <summary>Changes a reminder and returns the whole task.</summary>
+    [HttpPatch("{taskId:guid}/reminders/{reminderId:guid}")]
+    [ProducesResponseType<TaskItemResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<TaskItemResponse>(StatusCodes.Status409Conflict)]
+    public Task<TaskItemResponse> UpdateReminderAsync(Guid taskId, Guid reminderId, UpdateTaskReminderRequest request, CancellationToken cancellationToken) => taskService.UpdateReminderAsync(User.GetUserId(), taskId, reminderId, request, cancellationToken);
+
+    /// <summary>Removes a reminder and returns the whole task.</summary>
+    [HttpDelete("{taskId:guid}/reminders/{reminderId:guid}")]
+    [ProducesResponseType<TaskItemResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<TaskItemResponse> RemoveReminderAsync(Guid taskId, Guid reminderId, CancellationToken cancellationToken) => taskService.RemoveReminderAsync(User.GetUserId(), taskId, reminderId, cancellationToken);
 }

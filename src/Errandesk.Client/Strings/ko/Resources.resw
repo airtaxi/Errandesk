@@ -97,6 +97,12 @@
   <data name="AddListMemberButton.Content" xml:space="preserve">
     <value>공유</value>
   </data>
+  <data name="AddReminderButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>미리 알림 추가</value>
+  </data>
+  <data name="AddReminderTextBlock.Text" xml:space="preserve">
+    <value>미리 알림 추가</value>
+  </data>
   <data name="AddTaskButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>작업 추가</value>
   </data>
@@ -304,6 +310,9 @@
   <data name="AssistantTitle" xml:space="preserve">
     <value>어시스턴트</value>
   </data>
+  <data name="AssistantToolAddReminderText" xml:space="preserve">
+    <value>미리 알림 추가</value>
+  </data>
   <data name="AssistantToolAddStepText" xml:space="preserve">
     <value>단계 추가</value>
   </data>
@@ -361,6 +370,9 @@
   <data name="AssistantToolReadUrlText" xml:space="preserve">
     <value>웹 페이지 읽기</value>
   </data>
+  <data name="AssistantToolRemoveReminderText" xml:space="preserve">
+    <value>미리 알림 제거</value>
+  </data>
   <data name="AssistantToolSearchNotesText" xml:space="preserve">
     <value>노트 검색</value>
   </data>
@@ -369,9 +381,6 @@
   </data>
   <data name="AssistantToolSetRecurrenceText" xml:space="preserve">
     <value>반복 설정</value>
-  </data>
-  <data name="AssistantToolSetReminderText" xml:space="preserve">
-    <value>미리 알림 설정</value>
   </data>
   <data name="AssistantToolUpdateNoteText" xml:space="preserve">
     <value>노트 수정</value>
@@ -429,12 +438,6 @@
   </data>
   <data name="ClearRecurrenceToolTip.Content" xml:space="preserve">
     <value>반복 안 함</value>
-  </data>
-  <data name="ClearReminderButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>미리 알림 제거</value>
-  </data>
-  <data name="ClearReminderToolTip.Content" xml:space="preserve">
-    <value>미리 알림 제거</value>
   </data>
   <data name="CompletedSectionFormat" xml:space="preserve">
     <value>완료됨 {0}</value>
@@ -567,6 +570,12 @@
   </data>
   <data name="DeleteNoteToolTip.Content" xml:space="preserve">
     <value>노트 삭제</value>
+  </data>
+  <data name="DeleteReminderButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>미리 알림 삭제</value>
+  </data>
+  <data name="DeleteReminderToolTip.Content" xml:space="preserve">
+    <value>미리 알림 삭제</value>
   </data>
   <data name="DeleteStepButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>단계 삭제</value>
@@ -1102,9 +1111,6 @@
   <data name="RegistrationOpenText" xml:space="preserve">
     <value>누구나 가입 가능</value>
   </data>
-  <data name="RemindAtFormat" xml:space="preserve">
-    <value>{0}에 알림</value>
-  </data>
   <data name="ReminderChannelName" xml:space="preserve">
     <value>미리 알림</value>
   </data>
@@ -1120,11 +1126,11 @@
   <data name="ReminderNotificationText" xml:space="preserve">
     <value>할 일을 확인할 시간입니다.</value>
   </data>
+  <data name="ReminderRowCountFormat" xml:space="preserve">
+    <value>+{0}</value>
+  </data>
   <data name="ReminderTimePicker.Header" xml:space="preserve">
     <value>시간</value>
-  </data>
-  <data name="RemindMeText" xml:space="preserve">
-    <value>미리 알림</value>
   </data>
   <data name="RemoveFromMyDayText" xml:space="preserve">
     <value>오늘 할 일에서 제거</value>

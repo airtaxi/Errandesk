@@ -149,7 +149,9 @@ public sealed class MicrosoftTodoImportTests(MongoDbContainerFixture mongoDb)
         Assert.True(detailed.IsImportant);
         Assert.False(detailed.IsCompleted);
         Assert.Equal(new DateOnly(2031, 3, 20), detailed.DueDate);
-        Assert.Equal(new DateTimeOffset(2031, 3, 12, 16, 0, 0, TimeSpan.Zero), detailed.ReminderAt);
+        var detailedReminder = Assert.Single(detailed.Reminders);
+        Assert.Equal(new DateTimeOffset(2031, 3, 12, 16, 0, 0, TimeSpan.Zero), detailedReminder.At);
+        Assert.Null(detailedReminder.SentAt);
         Assert.Equal(RecurrenceFrequency.Weekly, detailed.Recurrence?.Frequency);
         Assert.Equal(2, detailed.Recurrence?.Interval);
         Assert.Equal([DayOfWeek.Monday, DayOfWeek.Thursday], detailed.Recurrence?.DaysOfWeek ?? []);
@@ -160,18 +162,21 @@ public sealed class MicrosoftTodoImportTests(MongoDbContainerFixture mongoDb)
         Assert.True(completed.IsCompleted);
         Assert.Equal(new DateTimeOffset(2031, 3, 5, 10, 30, 0, TimeSpan.Zero), completed.CompletedAt);
         Assert.Equal("Transfer\nby Friday", completed.Body);
-        Assert.Null(completed.ReminderAt);
+        Assert.Empty(completed.Reminders);
         Assert.Null(completed.Recurrence);
 
         var timedDue = Assert.Single(tasks, task => task.Title == "Call the bank");
         Assert.Equal(new DateOnly(2031, 3, 15), timedDue.DueDate);
         Assert.Null(timedDue.Recurrence);
-        Assert.Equal(new DateTimeOffset(2031, 3, 1, 8, 0, 0, TimeSpan.Zero), timedDue.ReminderAt);
+        var timedDueReminder = Assert.Single(timedDue.Reminders);
+        Assert.Equal(new DateTimeOffset(2031, 3, 1, 8, 0, 0, TimeSpan.Zero), timedDueReminder.At);
+        Assert.NotNull(timedDueReminder.SentAt);
         var storedTimedDue = await server.FindRawAsync(server.Database.Tasks, timedDue.Id);
-        Assert.NotNull(storedTimedDue.ReminderSentAt);
+        Assert.NotNull(Assert.Single(storedTimedDue.Reminders).SentAt);
         var storedDetailed = await server.FindRawAsync(server.Database.Tasks, detailed.Id);
-        Assert.Null(storedDetailed.ReminderSentAt);
-        Assert.Equal(storedDetailed.OwnerUserId, storedDetailed.ReminderSetByUserId);
+        var storedDetailedReminder = Assert.Single(storedDetailed.Reminders);
+        Assert.Null(storedDetailedReminder.SentAt);
+        Assert.Equal(storedDetailed.OwnerUserId, storedDetailedReminder.UserId);
         Assert.Equal((ImportSources.MicrosoftTodo, "detailed"), (storedDetailed.ExternalSource, storedDetailed.ExternalId));
 
         Assert.Single(tasks, task => task.Title == MicrosoftTodoTaskMapper.UntitledTaskTitle);

@@ -69,8 +69,8 @@ public sealed class AppleReminderScheduler : IReminderScheduler
     {
         var notificationCenter = UNUserNotificationCenter.Current;
         var now = DateTimeOffset.UtcNow;
-        List<ReminderNotification> nextReminders = [.. reminders.Where(reminder => reminder.ReminderAt - now >= s_minimumLeadTime).OrderBy(reminder => reminder.ReminderAt).Take(MaximumScheduledCount)];
-        var nextIdentifiers = nextReminders.Select(reminder => CreateIdentifier(reminder.TaskId)).ToHashSet();
+        List<ReminderNotification> nextReminders = [.. reminders.Where(reminder => reminder.At - now >= s_minimumLeadTime).OrderBy(reminder => reminder.At).Take(MaximumScheduledCount)];
+        var nextIdentifiers = nextReminders.Select(reminder => CreateIdentifier(reminder.ReminderId)).ToHashSet();
 
         var pendingRequests = await notificationCenter.GetPendingNotificationRequestsAsync();
         var staleIdentifiers = pendingRequests.Select(request => request.Identifier).Where(identifier => identifier.StartsWith(IdentifierPrefix, StringComparison.Ordinal) && !nextIdentifiers.Contains(identifier)).ToArray();
@@ -85,8 +85,8 @@ public sealed class AppleReminderScheduler : IReminderScheduler
                 Sound = UNNotificationSound.Default,
                 UserInfo = NSDictionary.FromObjectsAndKeys([new NSString(reminder.TaskId.ToString()), new NSString(reminder.ListId.ToString())], [new NSString(TaskIdKey), new NSString(ListIdKey)]),
             };
-            var trigger = UNTimeIntervalNotificationTrigger.CreateTrigger(Math.Max(s_minimumLeadTime.TotalSeconds, (reminder.ReminderAt - DateTimeOffset.UtcNow).TotalSeconds), false);
-            try { await notificationCenter.AddNotificationRequestAsync(UNNotificationRequest.FromIdentifier(CreateIdentifier(reminder.TaskId), content, trigger)); }
+            var trigger = UNTimeIntervalNotificationTrigger.CreateTrigger(Math.Max(s_minimumLeadTime.TotalSeconds, (reminder.At - DateTimeOffset.UtcNow).TotalSeconds), false);
+            try { await notificationCenter.AddNotificationRequestAsync(UNNotificationRequest.FromIdentifier(CreateIdentifier(reminder.ReminderId), content, trigger)); }
             catch (NSErrorException) { }
         }
     }
@@ -99,5 +99,5 @@ public sealed class AppleReminderScheduler : IReminderScheduler
         notificationCenter.RemoveAllDeliveredNotifications();
     }
 
-    private static string CreateIdentifier(Guid taskId) => $"{IdentifierPrefix}{taskId:N}";
+    private static string CreateIdentifier(Guid reminderId) => $"{IdentifierPrefix}{reminderId:N}";
 }
