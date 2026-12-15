@@ -33,7 +33,7 @@ When an OpenAI-compatible Chat Completions endpoint is configured on the server,
 
 ### Tasks and Smart Views
 
-Organize tasks in custom lists and the default **Tasks** list, with **My Day**, **Important**, and **Planned** smart views. Each task opens in a detail pane with checklist steps and progress, **My Day** toggle, due dates, reminders (up to 10 per task, each at an absolute local date and time, with fired reminders kept in the list), recurring schedules (daily, weekdays, weekly, monthly, yearly, or custom intervals and weekdays), and plain-text notes.
+Organize tasks in custom lists and the default **Tasks** list, with **My Day**, **Important**, and **Planned** smart views. Each task opens in a detail pane with checklist steps and progress, **My Day** toggle, due dates, reminders (up to 10 per user per task, each at an absolute local date and time, with fired reminders kept in the list), recurring schedules (daily, weekdays, weekly, monthly, yearly, or custom intervals and weekdays), and plain-text notes.
 
 ![Errandesk My Day view with a selected task and its detail pane showing steps, due date, reminder, repeat schedule, and note](docs/screenshots/en/myday.png)
 

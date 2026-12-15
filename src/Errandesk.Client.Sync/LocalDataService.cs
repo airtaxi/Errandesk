@@ -82,7 +82,7 @@ public sealed class LocalDataService(LocalStore store, TimeProvider timeProvider
     public OpenTaskCounts GetOpenTaskCounts() => new(store.CountOpenTasksInMyDay(Today), store.CountOpenImportantTasks(), store.CountOpenPlannedTasks(), store.CountOpenTasksByList());
 
     /// <summary>
-    /// Open tasks that have a reminder, which the reminder schedulers show.
+    /// Open tasks with at least one unsent reminder, which the reminder schedulers show.
     /// </summary>
     public IReadOnlyList<TaskItemResponse> GetOpenTasksWithReminders() => store.GetOpenTasksWithReminders();
 
@@ -155,6 +155,8 @@ public sealed class LocalDataService(LocalStore store, TimeProvider timeProvider
     /// Creates a task. Without a list ID the task goes to the default list; without a sort order it goes to the top of its list.
     /// </summary>
     /// <exception cref="LocalItemNotFoundException">The list is not stored.</exception>
+    /// <exception cref="LocalEditRuleException">A reminder time is outside the supported years, or the task has too many reminders.</exception>
+    /// <exception cref="InvalidOperationException">A reminder ID is duplicated within the request.</exception>
     public TaskItemResponse CreateTask(CreateTaskRequest request)
     {
         var taskId = request.Id ?? Guid.CreateVersion7();
@@ -255,7 +257,7 @@ public sealed class LocalDataService(LocalStore store, TimeProvider timeProvider
     /// Adds a reminder at the given time. A time in the same minute as an existing reminder, or an ID the task already has, changes nothing.
     /// </summary>
     /// <exception cref="LocalItemNotFoundException">The task is not stored.</exception>
-    /// <exception cref="InvalidOperationException">The task already has the maximum number of reminders.</exception>
+    /// <exception cref="LocalEditRuleException">The task already has the maximum number of reminders, or the reminder time is outside the supported years.</exception>
     public TaskItemResponse AddReminder(Guid taskId, DateTimeOffset at, Guid? reminderId = null)
     {
         var task = store.GetTask(taskId) ?? throw new LocalItemNotFoundException(EntityTypes.Task, taskId);
@@ -274,6 +276,7 @@ public sealed class LocalDataService(LocalStore store, TimeProvider timeProvider
     }
 
     /// <exception cref="LocalItemNotFoundException">The task or the reminder is not stored.</exception>
+    /// <exception cref="LocalEditRuleException">The reminder time is outside the supported years.</exception>
     public TaskItemResponse UpdateReminder(Guid taskId, Guid reminderId, UpdateTaskReminderRequest request)
     {
         var task = store.GetTask(taskId) ?? throw new LocalItemNotFoundException(EntityTypes.Task, taskId);
@@ -286,7 +289,7 @@ public sealed class LocalDataService(LocalStore store, TimeProvider timeProvider
         return RaiseTaskChanged(taskId);
     }
 
-    /// <exception cref="LocalItemNotFoundException">The task or the reminder is not stored.</exception>
+    /// <exception cref="LocalItemNotFoundException">The task is not stored.</exception>
     public TaskItemResponse DeleteReminder(Guid taskId, Guid reminderId)
     {
         var task = store.GetTask(taskId) ?? throw new LocalItemNotFoundException(EntityTypes.Task, taskId);

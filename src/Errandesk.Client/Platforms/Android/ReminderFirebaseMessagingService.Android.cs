@@ -25,11 +25,9 @@ public sealed class ReminderFirebaseMessagingService : FirebaseMessagingService
 
         message.Data.TryGetValue(ReminderNotifications.TaskIdExtra, out var taskIdText);
         message.Data.TryGetValue(ReminderNotifications.ListIdExtra, out var listIdText);
-        message.Data.TryGetValue(ReminderNotifications.ReminderIdExtra, out var reminderIdText);
         if (!TaskNavigationRequest.TryParse(taskIdText, listIdText, out var target)) return;
 
-        var reminderId = Guid.TryParse(reminderIdText, out var parsedReminderId) ? parsedReminderId : Guid.Empty;
-        ReminderNotifications.Post(this, new ReminderNotification(target.TaskId, target.ListId ?? Guid.Empty, reminderId, notification.Title ?? string.Empty, notification.Body ?? string.Empty, DateTimeOffset.UtcNow));
+        ReminderNotifications.Post(this, new ReminderNotification(target.TaskId, target.ListId ?? Guid.Empty, Guid.Empty, notification.Title ?? string.Empty, notification.Body ?? string.Empty, DateTimeOffset.UtcNow));
     }
 }
 #endif

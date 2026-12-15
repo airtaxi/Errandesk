@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
     <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
@@ -408,6 +408,9 @@
   </data>
   <data name="BodyTextBox.PlaceholderText" xml:space="preserve">
     <value>Add a note</value>
+  </data>
+  <data name="ChangeReminderButtonNameFormat" xml:space="preserve">
+    <value>Change reminder, {0}</value>
   </data>
   <data name="ChangeServerButton.Content" xml:space="preserve">
     <value>Change server</value>
@@ -1123,14 +1126,20 @@
   <data name="ReminderDateTimeFormat" xml:space="preserve">
     <value>{0}, {1}</value>
   </data>
+  <data name="ReminderLimitError" xml:space="preserve">
+    <value>A task can have at most 10 reminders.</value>
+  </data>
   <data name="ReminderNotificationText" xml:space="preserve">
     <value>It's time for this task.</value>
   </data>
-  <data name="ReminderRowCountFormat" xml:space="preserve">
-    <value>+{0}</value>
+  <data name="ReminderRowFormat" xml:space="preserve">
+    <value>{0} +{1}</value>
   </data>
   <data name="ReminderTimePicker.Header" xml:space="preserve">
     <value>Time</value>
+  </data>
+  <data name="ReminderTimeRangeError" xml:space="preserve">
+    <value>The reminder time must be between the years 2000 and 9000.</value>
   </data>
   <data name="RemoveFromMyDayText" xml:space="preserve">
     <value>Remove from My Day</value>

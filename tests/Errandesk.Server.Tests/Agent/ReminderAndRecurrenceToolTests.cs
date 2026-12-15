@@ -29,7 +29,7 @@ public sealed class ReminderAndRecurrenceToolTests(MongoDbContainerFixture mongo
         var reminder = Assert.Single(withReminder.Reminders);
         var secondAddResult = Assert.IsType<AgentReminderResult>(await toolset.AddReminderAsync(task.Id, "2031-03-11T18:00", cancellationToken: cancellationToken));
         var withTwoReminders = await alice.Client.GetAsync<TaskItemResponse>($"{TasksPath}/{task.Id}");
-        var desiredReminder = await toolset.AddReminderAsync(task.Id, "2031-03-11T09:30", cancellationToken: cancellationToken);
+        var duplicateMinuteResult = await toolset.AddReminderAsync(task.Id, "2031-03-11T09:30", cancellationToken: cancellationToken);
         var beforeRemove = await alice.Client.GetAsync<TaskItemResponse>($"{TasksPath}/{task.Id}");
         var removeResult = Assert.IsType<AgentReminderResult>(await toolset.RemoveReminderAsync(task.Id, reminder.Id, cancellationToken: cancellationToken));
 
@@ -37,7 +37,7 @@ public sealed class ReminderAndRecurrenceToolTests(MongoDbContainerFixture mongo
         Assert.Equal(new AgentReminderResult(task.Id, "Call the bank", reminder.Id, "2031-03-11T09:30", "Asia/Seoul"), addResult);
         Assert.Equal(2, withTwoReminders.Reminders.Count);
         Assert.Equal(secondAddResult.ReminderId, withTwoReminders.Reminders[1].Id);
-        Assert.Equal(reminder.Id, Assert.IsType<AgentReminderResult>(desiredReminder).ReminderId);
+        Assert.Equal(reminder.Id, Assert.IsType<AgentReminderResult>(duplicateMinuteResult).ReminderId);
         Assert.Equal(2, beforeRemove.Reminders.Count);
         Assert.Equal(new AgentReminderResult(task.Id, "Call the bank", reminder.Id, null, "Asia/Seoul"), removeResult);
         Assert.Equal([secondAddResult.ReminderId], (await alice.Client.GetAsync<TaskItemResponse>($"{TasksPath}/{task.Id}")).Reminders.Select(storedReminder => (Guid?)storedReminder.Id));

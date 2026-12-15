@@ -14,6 +14,12 @@ internal static class LocalEditRules
     /// <summary>Maximum number of reminders one user can have on a task.</summary>
     public const int MaximumRemindersPerTask = 10;
 
+    /// <summary>Earliest year of a reminder time in UTC.</summary>
+    public const int MinimumReminderYear = 2000;
+
+    /// <summary>Latest year of a reminder time in UTC.</summary>
+    public const int MaximumReminderYear = 9000;
+
     /// <summary>
     /// Removes the part below a millisecond and converts to UTC, as the server stores times.
     /// </summary>
@@ -31,6 +37,8 @@ internal static class LocalEditRules
     /// <summary>
     /// A new task at the top of its list, unless the request sets a sort order.
     /// </summary>
+    /// <exception cref="LocalEditRuleException">A reminder time is outside the supported years, or the task has too many reminders.</exception>
+    /// <exception cref="InvalidOperationException">A reminder ID is duplicated within the request.</exception>
     public static TaskItemResponse CreateTask(CreateTaskRequest request, Guid id, Guid listId, IReadOnlyList<TaskItemResponse> tasksInList, DateOnly today, DateTimeOffset now)
     {
         var sortOrder = request.SortOrder ?? (tasksInList.Count == 0 ? 0 : Math.Ceiling(tasksInList.Min(task => task.SortOrder)) - 1);
@@ -42,9 +50,9 @@ internal static class LocalEditRules
         {
             var reminderId = reminderRequest.Id ?? Guid.CreateVersion7();
             if (reminders.Any(reminder => reminder.Id == reminderId)) throw new InvalidOperationException("Reminder IDs must be unique within a task.");
-            var reminderTime = Truncate(reminderRequest.At);
+            var reminderTime = ValidateReminderTime(reminderRequest.At);
             if (reminders.Any(reminder => IsSameMinute(reminder.At, reminderTime))) continue;
-            if (reminders.Count >= MaximumRemindersPerTask) throw new InvalidOperationException($"A task can have at most {MaximumRemindersPerTask} reminders.");
+            if (reminders.Count >= MaximumRemindersPerTask) throw CreateReminderLimitException();
             reminders.Add(new TaskReminderResponse(reminderId, reminderTime, null));
         }
         reminders.Sort((first, second) => first.At.CompareTo(second.At));
@@ -99,13 +107,13 @@ internal static class LocalEditRules
     /// <summary>
     /// Adds a reminder. A reminder with the same ID or a time in the same minute as an existing reminder leaves the task unchanged.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The task already has the maximum number of reminders.</exception>
+    /// <exception cref="LocalEditRuleException">The task already has the maximum number of reminders, or the reminder time is outside the supported years.</exception>
     public static TaskItemResponse AddReminder(TaskItemResponse task, CreateTaskReminderRequest request, Guid reminderId, DateTimeOffset now)
     {
+        var reminderTime = ValidateReminderTime(request.At);
         if (task.Reminders.Any(reminder => reminder.Id == reminderId)) return task;
-        var reminderTime = Truncate(request.At);
         if (task.Reminders.Any(reminder => IsSameMinute(reminder.At, reminderTime))) return task;
-        if (task.Reminders.Count >= MaximumRemindersPerTask) throw new InvalidOperationException($"A task can have at most {MaximumRemindersPerTask} reminders.");
+        if (task.Reminders.Count >= MaximumRemindersPerTask) throw CreateReminderLimitException();
 
         TaskReminderResponse[] reminders = [.. task.Reminders.Append(new TaskReminderResponse(reminderId, reminderTime, null)).OrderBy(reminder => reminder.At)];
         return task with { Reminders = reminders, UpdatedAt = now };
@@ -115,23 +123,31 @@ internal static class LocalEditRules
     /// Changes the time of a reminder and clears its sent time; a changed time makes it due again.
     /// </summary>
     /// <exception cref="LocalItemNotFoundException">The task has no reminder with <paramref name="reminderId"/>.</exception>
+    /// <exception cref="LocalEditRuleException">The reminder time is outside the supported years.</exception>
     public static TaskItemResponse UpdateReminder(TaskItemResponse task, Guid reminderId, UpdateTaskReminderRequest request, DateTimeOffset now)
     {
+        var updatedTime = request.At.IsSpecified ? ValidateReminderTime(request.At.Value) : (DateTimeOffset?)null;
         if (task.Reminders.All(reminder => reminder.Id != reminderId)) throw new LocalItemNotFoundException("reminder", reminderId);
 
-        var reminders = task.Reminders.Select(reminder => reminder.Id == reminderId ? ApplyReminderUpdate(reminder, request) : reminder);
+        var reminders = task.Reminders.Select(reminder => reminder.Id == reminderId ? ApplyReminderUpdate(reminder, updatedTime) : reminder);
         return task with { Reminders = [.. reminders.OrderBy(reminder => reminder.At)], UpdatedAt = now };
     }
 
-    /// <exception cref="LocalItemNotFoundException">The task has no reminder with <paramref name="reminderId"/>.</exception>
-    public static TaskItemResponse RemoveReminder(TaskItemResponse task, Guid reminderId, DateTimeOffset now)
-    {
-        if (task.Reminders.All(reminder => reminder.Id != reminderId)) throw new LocalItemNotFoundException("reminder", reminderId);
+    public static TaskItemResponse RemoveReminder(TaskItemResponse task, Guid reminderId, DateTimeOffset now) => task with { Reminders = [.. task.Reminders.Where(reminder => reminder.Id != reminderId)], UpdatedAt = now };
 
-        return task with { Reminders = [.. task.Reminders.Where(reminder => reminder.Id != reminderId)], UpdatedAt = now };
+    private static TaskReminderResponse ApplyReminderUpdate(TaskReminderResponse reminder, DateTimeOffset? updatedTime) => updatedTime is { } at ? reminder with { At = at, SentAt = null } : reminder;
+
+    private static DateTimeOffset ValidateReminderTime(DateTimeOffset value)
+    {
+        var utcValue = value.UtcDateTime;
+        if (utcValue.Year < MinimumReminderYear || utcValue.Year > MaximumReminderYear) throw CreateReminderTimeOutOfRangeException();
+
+        return Truncate(value);
     }
 
-    private static TaskReminderResponse ApplyReminderUpdate(TaskReminderResponse reminder, UpdateTaskReminderRequest request) => request.At.IsSpecified ? reminder with { At = Truncate(request.At.Value), SentAt = null } : reminder;
+    private static LocalEditRuleException CreateReminderLimitException() => new(LocalEditRuleFailure.ReminderLimitReached, $"A task can have at most {MaximumRemindersPerTask} reminders.");
+
+    private static LocalEditRuleException CreateReminderTimeOutOfRangeException() => new(LocalEditRuleFailure.ReminderTimeOutOfRange, $"The reminder time must be between the years {MinimumReminderYear} and {MaximumReminderYear}.");
 
     private static bool IsSameMinute(DateTimeOffset first, DateTimeOffset second) => first.UtcTicks / TimeSpan.TicksPerMinute == second.UtcTicks / TimeSpan.TicksPerMinute;
 

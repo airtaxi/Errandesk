@@ -4,6 +4,7 @@ using Errandesk.Client.Helpers;
 using Errandesk.Client.Managers;
 using Errandesk.Client.Models;
 using Errandesk.Client.Services;
+using Errandesk.Client.Sync;
 using Errandesk.Contracts;
 
 namespace Errandesk.Client.ViewModels;
@@ -96,6 +97,11 @@ public sealed partial class TaskDetailViewModel(SyncManager syncManager, DialogS
     }
 
     /// <summary>
+    /// The reminder the reminder menu changes, or <see langword="null"/> when adding a reminder.
+    /// </summary>
+    public TaskReminderModel? EditingReminder => _editingReminder;
+
+    /// <summary>
     /// Sets the reminder menu to add a new reminder.
     /// </summary>
     public void BeginAddReminder() => _editingReminder = null;
@@ -126,9 +132,9 @@ public sealed partial class TaskDetailViewModel(SyncManager syncManager, DialogS
     public Task RemoveReminderAsync(TaskReminderModel reminder) => CurrentTask is null ? Task.CompletedTask : RunAsync(task => _syncManager.Data.DeleteReminder(task.Id, reminder.Id));
 
     /// <summary>
-    /// Applies the chosen time of the custom reminder dialog to the edited reminder, or adds a reminder when adding.
+    /// Applies the chosen time of the custom reminder dialog to <paramref name="reminder"/>, or adds a reminder when it is <see langword="null"/>.
     /// </summary>
-    public Task ApplyCustomReminderAsync(DateTimeOffset reminderTime) => ApplyReminderTimeAsync(reminderTime);
+    public Task ApplyCustomReminderAsync(TaskReminderModel? reminder, DateTimeOffset reminderTime) => reminder is { } editingReminder ? UpdateReminderAsync(editingReminder, reminderTime) : AddReminderAsync(reminderTime);
 
     /// <summary>
     /// The rule the custom repeat dialog starts from: the current rule, or weekly on the weekday of the due date or today.
@@ -370,6 +376,11 @@ public sealed partial class TaskDetailViewModel(SyncManager syncManager, DialogS
             if (ReferenceEquals(CurrentTask, task)) DueDateValue = DateDisplayHelper.ToDateTimeOffset(task.DueDate);
             return true;
         }
+        catch (LocalEditRuleException exception)
+        {
+            ShowLocalEditRuleError(exception);
+            return false;
+        }
         catch (Exception exception) when (ApiErrorMessages.IsRequestFailure(exception))
         {
             ShowError(exception);
@@ -377,9 +388,25 @@ public sealed partial class TaskDetailViewModel(SyncManager syncManager, DialogS
         }
     }
 
+    private void ShowLocalEditRuleError(LocalEditRuleException exception)
+    {
+        var messageResourceName = exception.Failure switch
+        {
+            LocalEditRuleFailure.ReminderLimitReached => "ReminderLimitError",
+            LocalEditRuleFailure.ReminderTimeOutOfRange => "ReminderTimeRangeError",
+            _ => throw new ArgumentOutOfRangeException(nameof(exception), exception, "The local edit rule failure is unknown."),
+        };
+        ShowError(LocalizedStrings.Get(messageResourceName));
+    }
+
     private void ShowError(Exception exception)
     {
         if (ApiErrorMessages.GetMessage(exception) is not { } message) return;
+        ShowError(message);
+    }
+
+    private void ShowError(string message)
+    {
         ErrorMessage = message;
         IsErrorVisible = true;
     }

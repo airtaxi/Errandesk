@@ -230,6 +230,23 @@ public sealed class SyncEngineTests : IDisposable
         Assert.Empty(_transport.ReadPaths);
     }
 
+    [Fact]
+    public async Task DeleteMissingReminderAnsweredWith404_CountsAsDone()
+    {
+        var task = TestData.Task(Guid.Parse("018f0000-0000-7000-8000-0000000000c1"), s_defaultListId, "Call mom", 2);
+        await SeedAsync([task]);
+        var missingReminderId = Guid.CreateVersion7();
+        _local.Data.DeleteReminder(task.Id, missingReminderId);
+        _transport.RespondToOperation = _ => new SyncTransportResponse(404, null);
+
+        var outcome = await _engine.SyncAsync(CancellationToken);
+
+        Assert.Equal(SyncOutcome.Completed, outcome);
+        Assert.Equal(0, _local.Data.PendingOperationCount);
+        Assert.Empty(_transport.ReadPaths);
+        Assert.Equal([$"DELETE api/tasks/{task.Id}/reminders/{missingReminderId}"], _transport.SentOperations.Select(operation => $"{operation.Method} {operation.Path}"));
+    }
+
     [Theory]
     [InlineData(503, SyncOutcome.Offline)]
     [InlineData(429, SyncOutcome.RetryLater)]

@@ -51,6 +51,18 @@ public static class ReminderAlarms
     }
 
     /// <summary>
+    /// Cancels the task-keyed alarm for <paramref name="taskId"/>.
+    /// </summary>
+    public static void CancelLegacyTaskAlarm(Context context, Guid taskId)
+    {
+        var pendingIntent = PendingIntent.GetBroadcast(context, 0, CreateLegacyTaskIntent(context, taskId), PendingIntentFlags.NoCreate | PendingIntentFlags.Immutable);
+        if (pendingIntent is null) return;
+
+        if (context.GetSystemService(Context.AlarmService) is AlarmManager alarmManager) alarmManager.Cancel(pendingIntent);
+        pendingIntent.Cancel();
+    }
+
+    /// <summary>
     /// Reads the reminder an alarm intent carries.
     /// </summary>
     public static bool TryReadReminder(Intent intent, out ReminderNotification reminder)
@@ -69,6 +81,14 @@ public static class ReminderAlarms
         var intent = new Intent(context, typeof(ReminderAlarmReceiver));
         intent.SetAction(AlarmAction);
         intent.SetData(global::Android.Net.Uri.Parse($"errandesk-reminder://reminder/{reminderId:N}"));
+        return intent;
+    }
+
+    private static Intent CreateLegacyTaskIntent(Context context, Guid taskId)
+    {
+        var intent = new Intent(context, typeof(ReminderAlarmReceiver));
+        intent.SetAction(AlarmAction);
+        intent.SetData(global::Android.Net.Uri.Parse($"errandesk-reminder://task/{taskId:N}"));
         return intent;
     }
 

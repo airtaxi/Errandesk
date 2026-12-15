@@ -102,9 +102,11 @@ public sealed partial class TaskItemModel : ObservableObject
 
     public bool HasReminder => NextReminder is not null;
 
+    public bool HasReminders => Reminders.Count > 0;
+
     /// <summary>
     /// The next reminder in the task row: only the time of day when it falls on the due date shown beside it,
-    /// followed by the number of other reminders when the task has more than one.
+    /// followed by the number of other unsent reminders when the task has more.
     /// </summary>
     public string RowReminderText
     {
@@ -112,8 +114,9 @@ public sealed partial class TaskItemModel : ObservableObject
         {
             if (NextReminder is not { } nextReminder) return string.Empty;
             var nextText = DueDate == DateOnly.FromDateTime(nextReminder.At.ToLocalTime().DateTime) ? DateDisplayHelper.FormatTime(nextReminder.At) : DateDisplayHelper.FormatReminder(nextReminder.At);
-            if (Reminders.Count <= 1) return nextText;
-            return $"{nextText} {string.Format(CultureInfo.CurrentCulture, LocalizedStrings.Get("ReminderRowCountFormat"), Reminders.Count - 1)}";
+            var otherUnsentReminderCount = Reminders.Count(reminder => !reminder.IsSent) - 1;
+            if (otherUnsentReminderCount <= 0) return nextText;
+            return string.Format(CultureInfo.CurrentCulture, LocalizedStrings.Get("ReminderRowFormat"), nextText, otherUnsentReminderCount);
         }
     }
 
@@ -217,6 +220,7 @@ public sealed partial class TaskItemModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(HasReminder));
+        OnPropertyChanged(nameof(HasReminders));
         OnPropertyChanged(nameof(NextReminder));
         OnPropertyChanged(nameof(RowReminderText));
         OnPropertyChanged(nameof(IsReminderLimitReached));

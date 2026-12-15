@@ -94,6 +94,12 @@ public sealed partial class TaskDetailView : UserControl
         ViewModel?.RefreshReminderSuggestions();
     }
 
+    private void OnReminderMenuFlyoutClosed(object sender, object e)
+    {
+        _isOpeningReminderMenuForRow = false;
+        ViewModel?.BeginAddReminder();
+    }
+
     private void OnReminderRowButtonClicked(object sender, RoutedEventArgs e)
     {
         if (ViewModel is not { } viewModel || sender is not FrameworkElement { DataContext: TaskReminderModel reminder } button) return;
@@ -117,9 +123,10 @@ public sealed partial class TaskDetailView : UserControl
     {
         if (ViewModel is not { CurrentTask: { } task } viewModel) return;
 
+        var editingReminder = viewModel.EditingReminder;
         var customReminderView = new CustomReminderView(viewModel.GetCustomReminderStart());
         if (!await App.GetService<DialogService>().ShowContentAsync(LocalizedStrings.Get("CustomReminderDialogTitle"), customReminderView, LocalizedStrings.Get("DialogSaveButtonText"))) return;
-        if (customReminderView.SelectedReminder is { } reminderTime && ReferenceEquals(viewModel.CurrentTask, task)) await viewModel.ApplyCustomReminderAsync(reminderTime);
+        if (customReminderView.SelectedReminder is { } reminderTime && viewModel.CurrentTask?.Id == task.Id) await viewModel.ApplyCustomReminderAsync(editingReminder, reminderTime);
     }
 
     private async void OnCustomRecurrenceMenuItemClicked(object sender, RoutedEventArgs e)

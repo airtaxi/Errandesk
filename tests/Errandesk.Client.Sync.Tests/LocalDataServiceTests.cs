@@ -128,7 +128,8 @@ public sealed class LocalDataServiceTests : IDisposable
         Assert.Equal([firstId, secondId], createRequest.Reminders!.Select(reminder => reminder.Id));
         Assert.Equal(task.Reminders.Select(reminder => reminder.At), createRequest.Reminders!.Select(reminder => reminder.At));
         Assert.Throws<InvalidOperationException>(() => _local.Data.CreateTask(new CreateTaskRequest("Duplicate IDs", Reminders: [new CreateTaskReminderRequest(firstAt, firstId), new CreateTaskReminderRequest(firstAt.AddHours(1), firstId)])));
-        Assert.Throws<InvalidOperationException>(() => _local.Data.CreateTask(new CreateTaskRequest("Too many", Reminders: [.. Enumerable.Range(1, LocalEditRules.MaximumRemindersPerTask + 1).Select(index => new CreateTaskReminderRequest(firstAt.AddHours(index)))])));
+        var tooManyError = Assert.Throws<LocalEditRuleException>(() => _local.Data.CreateTask(new CreateTaskRequest("Too many", Reminders: [.. Enumerable.Range(1, LocalEditRules.MaximumRemindersPerTask + 1).Select(index => new CreateTaskReminderRequest(firstAt.AddHours(index)))])));
+        Assert.Equal(LocalEditRuleFailure.ReminderLimitReached, tooManyError.Failure);
     }
 
     [Fact]
@@ -165,7 +166,42 @@ public sealed class LocalDataServiceTests : IDisposable
         Assert.True(updateRequest.At.IsSpecified);
         Assert.Equal(changedAt, updateRequest.At.Value);
         Assert.Throws<LocalItemNotFoundException>(() => _local.Data.UpdateReminder(task.Id, Guid.CreateVersion7(), new UpdateTaskReminderRequest { At = earlier }));
-        Assert.Throws<LocalItemNotFoundException>(() => _local.Data.DeleteReminder(task.Id, Guid.CreateVersion7()));
+    }
+
+    [Fact]
+    public void RemovingAMissingStepOrReminder_IsQuietlyQueued()
+    {
+        var task = _local.Data.CreateTask(new CreateTaskRequest("Pack"));
+        var missingStepId = Guid.CreateVersion7();
+        var missingReminderId = Guid.CreateVersion7();
+
+        var afterStepRemoval = _local.Data.DeleteStep(task.Id, missingStepId);
+        var afterReminderRemoval = _local.Data.DeleteReminder(task.Id, missingReminderId);
+
+        Assert.Empty(afterStepRemoval.Steps);
+        Assert.Empty(afterReminderRemoval.Reminders);
+        var operations = _local.Store.GetOperations();
+        Assert.Equal(["POST api/tasks", $"DELETE api/tasks/{task.Id}/steps/{missingStepId}", $"DELETE api/tasks/{task.Id}/reminders/{missingReminderId}"], operations.Select(operation => $"{operation.Method} {operation.Path}"));
+        Assert.All(operations.Skip(1), operation => Assert.Null(operation.Body));
+    }
+
+    [Fact]
+    public void ReminderTimes_MustBeBetweenTheServerYears()
+    {
+        var tooEarly = new DateTimeOffset(1999, 12, 31, 23, 59, 0, TimeSpan.Zero);
+        var tooLate = new DateTimeOffset(9001, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        var earlyCreateError = Assert.Throws<LocalEditRuleException>(() => _local.Data.CreateTask(new CreateTaskRequest("Too early", Reminders: [new CreateTaskReminderRequest(tooEarly)])));
+        var lateCreateError = Assert.Throws<LocalEditRuleException>(() => _local.Data.CreateTask(new CreateTaskRequest("Too late", Reminders: [new CreateTaskReminderRequest(tooLate)])));
+        Assert.Equal(LocalEditRuleFailure.ReminderTimeOutOfRange, earlyCreateError.Failure);
+        Assert.Equal(LocalEditRuleFailure.ReminderTimeOutOfRange, lateCreateError.Failure);
+        var task = _local.Data.CreateTask(new CreateTaskRequest("Call mom", Reminders: [new CreateTaskReminderRequest(new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero)), new CreateTaskReminderRequest(new DateTimeOffset(9000, 12, 31, 23, 59, 0, TimeSpan.Zero))]));
+        var earlyAddError = Assert.Throws<LocalEditRuleException>(() => _local.Data.AddReminder(task.Id, tooEarly));
+        var lateUpdateError = Assert.Throws<LocalEditRuleException>(() => _local.Data.UpdateReminder(task.Id, task.Reminders[0].Id, new UpdateTaskReminderRequest { At = tooLate }));
+        Assert.Equal(LocalEditRuleFailure.ReminderTimeOutOfRange, earlyAddError.Failure);
+        Assert.Equal(LocalEditRuleFailure.ReminderTimeOutOfRange, lateUpdateError.Failure);
+        Assert.Equal(2, _local.Data.GetTask(task.Id)!.Reminders.Count);
+        Assert.Equal(1, _local.Data.PendingOperationCount);
     }
 
     [Fact]
@@ -196,7 +232,8 @@ public sealed class LocalDataServiceTests : IDisposable
         Assert.Equal(LocalEditRules.MaximumRemindersPerTask, fullTask.Reminders.Count);
 
         var operationCount = _local.Data.PendingOperationCount;
-        Assert.Throws<InvalidOperationException>(() => _local.Data.AddReminder(task.Id, start.AddHours(20)));
+        var limitError = Assert.Throws<LocalEditRuleException>(() => _local.Data.AddReminder(task.Id, start.AddHours(20)));
+        Assert.Equal(LocalEditRuleFailure.ReminderLimitReached, limitError.Failure);
         Assert.Equal(operationCount, _local.Data.PendingOperationCount);
 
         var duplicateId = Guid.CreateVersion7();

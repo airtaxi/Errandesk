@@ -134,17 +134,17 @@ public sealed class ReminderEndpointTests(MongoDbContainerFixture mongoDb)
     }
 
     [Fact]
-    public async Task OldClientReminderProperty_IsSilentlyIgnored()
+    public async Task OldClientReminderAtProperty_IsSilentlyIgnored()
     {
         await using var server = await ApiTestServer.StartAsync(mongoDb);
         var alice = await server.RegisterAsync("alice");
 
-        using var response = await alice.Client.SendBytesAsync(HttpMethod.Post, TasksPath, Encoding.UTF8.GetBytes("""{"title":"From an old client","reminder\u0041t":"2031-03-10T13:00:00+00:00"}"""), "application/json");
+        using var response = await alice.Client.SendBytesAsync(HttpMethod.Post, TasksPath, Encoding.UTF8.GetBytes("""{"title":"From an old client","reminderAt":"2031-03-10T13:00:00+00:00"}"""), "application/json");
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var task = ApiClient.DeserializeJson<TaskItemResponse>(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Empty(task.Reminders);
-        using var patchResponse = await alice.Client.SendBytesAsync(HttpMethod.Patch, $"{TasksPath}/{task.Id}", Encoding.UTF8.GetBytes("""{"reminder\u0041t":"2031-03-10T14:00:00+00:00"}"""), "application/json");
+        using var patchResponse = await alice.Client.SendBytesAsync(HttpMethod.Patch, $"{TasksPath}/{task.Id}", Encoding.UTF8.GetBytes("""{"reminderAt":"2031-03-10T14:00:00+00:00"}"""), "application/json");
         Assert.Equal(HttpStatusCode.OK, patchResponse.StatusCode);
         Assert.Empty((await alice.Client.GetAsync<TaskItemResponse>($"{TasksPath}/{task.Id}")).Reminders);
     }

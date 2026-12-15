@@ -9,6 +9,8 @@ public static class XamlFunctions
 {
     public static Visibility VisibleWhenFalse(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
 
+    public static Visibility VisibleWhenTrue(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+
     /// <summary>
     /// Strikes through the title of a completed task.
     /// </summary>

@@ -22,6 +22,12 @@ public sealed class ReminderBootReceiver : BroadcastReceiver
         List<ReminderNotification> remainingReminders = [];
         foreach (var reminder in store.Read())
         {
+            if (reminder.ReminderId == Guid.Empty)
+            {
+                ReminderAlarms.CancelLegacyTaskAlarm(context, reminder.TaskId);
+                continue;
+            }
+
             if (reminder.At > now)
             {
                 ReminderAlarms.Set(context, reminder);

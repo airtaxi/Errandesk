@@ -201,7 +201,10 @@
                 </Grid>
 
                 <StackPanel Spacing="4">
-                    <ItemsControl AutomationProperties.AutomationId="RemindersItemsControl" ItemsSource="{x:Bind ViewModel.CurrentTask.Reminders, Mode=OneWay}">
+                    <ItemsControl
+                        AutomationProperties.AutomationId="RemindersItemsControl"
+                        ItemsSource="{x:Bind ViewModel.CurrentTask.Reminders, Mode=OneWay}"
+                        Visibility="{x:Bind helpers:XamlFunctions.VisibleWhenTrue(ViewModel.CurrentTask.HasReminders), Mode=OneWay}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="models:TaskReminderModel">
                                 <Grid
@@ -218,7 +221,7 @@
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Left"
                                         AutomationProperties.AutomationId="ReminderRowButton"
-                                        AutomationProperties.Name="{x:Bind DisplayText, Mode=OneWay}"
+                                        AutomationProperties.Name="{x:Bind ChangeButtonName, Mode=OneWay}"
                                         Background="Transparent"
                                         BorderThickness="0"
                                         Click="OnReminderRowButtonClicked">
@@ -255,7 +258,10 @@
                             <TextBlock x:Uid="AddReminderTextBlock" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <Button.Flyout>
-                            <MenuFlyout Opening="OnReminderMenuFlyoutOpening" Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyout
+                                Closed="OnReminderMenuFlyoutClosed"
+                                Opening="OnReminderMenuFlyoutOpening"
+                                Placement="BottomEdgeAlignedLeft">
                                 <MenuFlyoutItem
                                     AutomationProperties.AutomationId="LaterTodayReminderMenuItem"
                                     Command="{x:Bind ViewModel.SetLaterTodayReminderCommand, Mode=OneWay}"
