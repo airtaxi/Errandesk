@@ -4,6 +4,7 @@ using Errandesk.Server.Configuration;
 using Errandesk.Server.Notifications;
 using Errandesk.Server.Tests.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Errandesk.Server.Tests.Notifications;
 
@@ -12,6 +13,7 @@ public sealed class FcmPushNotificationSenderTests
     private const string ProjectId = "errandesk-test";
     private const string AccessToken = "test-access-token";
 
+    private static readonly DateTimeOffset s_sendTime = new(2031, 3, 10, 12, 0, 0, TimeSpan.Zero);
     private static readonly PushNotification s_notification = ReminderNotificationText.Create("Buy milk", "ko", Guid.Parse("0195d2a0-0000-7000-8000-000000000001"), Guid.Parse("0195d2a0-0000-7000-8000-000000000002"));
 
     [Fact]
@@ -39,6 +41,7 @@ public sealed class FcmPushNotificationSenderTests
         Assert.Equal("0195d2a0-0000-7000-8000-000000000002", message.GetProperty("data").GetProperty("listId").GetString());
         Assert.Equal("high", message.GetProperty("android").GetProperty("priority").GetString());
         Assert.Equal(FcmPushNotificationSender.ReminderChannelId, message.GetProperty("android").GetProperty("notification").GetProperty("channel_id").GetString());
+        Assert.Equal("2031-03-10T12:00:00.000000000Z", message.GetProperty("android").GetProperty("notification").GetProperty("event_time").GetString());
     }
 
     [Fact]
@@ -66,6 +69,6 @@ public sealed class FcmPushNotificationSenderTests
     private static FcmPushNotificationSender CreateSender(HttpMessageHandler handler)
     {
         var settings = new FcmSettings { ProjectId = ProjectId, ClientEmail = $"push@{ProjectId}.iam.gserviceaccount.com", PrivateKey = TestKeys.CreateRsaPrivateKeyPem() };
-        return new FcmPushNotificationSender(settings, NullLogger<FcmPushNotificationSender>.Instance, new HandlerGoogleHttpClientFactory(handler));
+        return new FcmPushNotificationSender(settings, new FakeTimeProvider(s_sendTime), NullLogger<FcmPushNotificationSender>.Instance, new HandlerGoogleHttpClientFactory(handler));
     }
 }

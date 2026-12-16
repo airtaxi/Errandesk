@@ -17,7 +17,7 @@ public static class NotificationServiceCollectionExtensions
         services.AddSingleton<MorningBriefingScheduler>();
         services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<MorningBriefingScheduler>());
 
-        if (settings.Fcm is { } fcmSettings) services.AddSingleton<IPushNotificationSender>(serviceProvider => new FcmPushNotificationSender(fcmSettings, serviceProvider.GetRequiredService<ILogger<FcmPushNotificationSender>>()));
+        if (settings.Fcm is { } fcmSettings) services.AddSingleton<IPushNotificationSender>(serviceProvider => new FcmPushNotificationSender(fcmSettings, serviceProvider.GetRequiredService<TimeProvider>(), serviceProvider.GetRequiredService<ILogger<FcmPushNotificationSender>>()));
 
         if (settings.Apns is { } apnsSettings)
         {
